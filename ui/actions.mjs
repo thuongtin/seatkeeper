@@ -120,6 +120,19 @@ export function switchTo(button, account) {
 export const measure = (button, account) =>
   act(button, 'measureAccount', { id: account.id }, (result) => result?.message ?? `Usage of ${account.name} read.`)
 
+export const restart = (button, session) =>
+  act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt }, ({ restarted, gone }) =>
+    restarted ? 'Ready. Send the chat a message to continue on the right account.'
+      : gone ? 'This session is already right, or has ended.' : 'It will restart once it is idle.')
+
+export const keepRunning = (button, session) =>
+  act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt, cancel: true }, 'It will not be restarted.')
+
+export function restartAll(button, sessions) {
+  return act(button, 'restartSessions', { sessions: sessions.map(({ pid, startedAt }) => ({ pid, startedAt })) }, ({ restarted, waiting }) =>
+    [restarted && `${restarted} ready for ${restarted === 1 ? 'its' : 'their'} next message.`, waiting && `${waiting} will restart once idle.`].filter(Boolean).join(' ') || 'Nothing left to restart.')
+}
+
 export function addPin(snapshot) {
   const bots = snapshot.bots.map((bot) => h('option', { value: `bot:${bot.id}` }, bot.name))
   const projects = (snapshot.projects ?? []).map((project) => h('option', { value: `project:${project.path}` }, project.name))

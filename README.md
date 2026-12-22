@@ -2,7 +2,7 @@
 
 An Orca plugin that works with Claude Code, for people with more than one Claude account. See the real limits of each account, switch with one click, pin an account to a bot or a project, and see which account every running session is on.
 
-![The panel in light and dark](assets/screenshots/panel.png)
+![The Usage, Sessions and Pins tabs of the panel](assets/screenshots/panel.png)
 
 ![The manager](assets/screenshots/manager-light.png)
 
@@ -14,7 +14,21 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 - **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored.
 - **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with a countdown to each reset.
 - **Forecast.** Whether a limit may run out before its reset, as a range based on your own readings. With too few readings it says so instead of guessing.
-- **Check.** Each running session shows the account it uses. A session on the wrong one is marked, with the reason.
+- **Check.** Each running session shows its bot's picture and the account it uses. A session on the wrong one is marked, with the reason and a way to fix it.
+
+The panel has four tabs: **Usage**, **Accounts**, **Sessions** and **Pins**. A red number on a tab counts what needs fixing there. The arrow keys move between tabs.
+
+## When a session is on the wrong account
+
+A session keeps the settings it started with, so one that was running before you set a pin does not follow it. The Sessions tab says why, and offers one step:
+
+| Session | Step |
+| --- | --- |
+| Orca chat, idle | **Restart** ends its idle process. The conversation stays, and your next message continues it on the right account |
+| Orca chat, working | **Restart when idle** leaves it alone until it has finished and no command of its own is running, then does the same. Checked once a minute; forgotten if the plugin restarts |
+| Terminal | Type `/exit`, then run the `claude --resume` command shown |
+
+Nothing is restarted unless you choose it. Timers a chat has set for itself end with its process.
 
 ## Requirements
 

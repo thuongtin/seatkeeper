@@ -45,6 +45,7 @@ button.primary { background: var(--orca-primary); border-color: transparent; col
 button.primary:hover { background: color-mix(in srgb, var(--orca-primary) 88%, var(--orca-background)) }
 button.danger { background: var(--orca-destructive); border-color: transparent; color: #fff }
 button.link { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; justify-self: start; font-size: 12px; color: inherit; white-space: normal; text-align: start }
+button.link.warn { color: var(--warn-text) }
 :focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 2px }
 [aria-busy=true] { cursor: progress }
 
@@ -53,6 +54,24 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .jack.plugged { background: color-mix(in srgb, var(--c) 26%, var(--orca-background)) }
 .jack.large { width: 34px; height: 34px; border-width: 4px; font-size: 14px }
 .jack.open { border: 2px dashed color-mix(in srgb, var(--orca-foreground) 38%, transparent) }
+
+/* Tabs */
+.tabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 2px; margin: -12px -12px 0; padding: 6px 8px 0; background: var(--orca-background); border-bottom: 1px solid var(--line) }
+.tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 32px; padding: 4px 6px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; background: none; color: var(--quiet); font-size: 12.5px; font-weight: 550 }
+.tab:hover { background: var(--well); color: var(--orca-foreground) }
+.tab:active { translate: none }
+.tab[aria-selected=true] { border-color: var(--orca-foreground); color: var(--orca-foreground) }
+.tab:focus-visible { outline-offset: -2px }
+.badge { min-width: 17px; padding: 2px 5px; border-radius: 9px; background: var(--critical); color: #fff; font: 700 10.5px/13px var(--orca-font-sans); text-align: center; font-variant-numeric: tabular-nums }
+.tabpanel { display: grid; gap: 18px; align-content: start; min-width: 0 }
+
+/* Who a row is about, with the account in the corner */
+.face { position: relative; flex: none; width: 34px; height: 34px }
+.portrait { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--orca-foreground) 11%, var(--orca-background)); font-weight: 650; font-size: 13px }
+.portrait b { font-weight: inherit }
+.face:has(.jack) b { translate: -3px -3px }
+.portrait img { display: block; width: 100%; height: 100%; object-fit: cover }
+.face > .jack { position: absolute; right: 0; bottom: 0; width: 17px; height: 17px; border-width: 2px; font-size: 8.5px; box-shadow: 0 0 0 2px var(--orca-background) }
 
 /* Active account */
 .deck { gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); background: var(--orca-card); color: var(--orca-card-foreground) }
@@ -103,7 +122,14 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .lamp { border-radius: 1px; background: linear-gradient(90deg, var(--k) var(--lit), color-mix(in srgb, var(--orca-foreground) 13%, transparent) var(--lit)) }
 .lamp.good { --k: var(--good) } .lamp.warning { --k: var(--warning) } .lamp.critical { --k: var(--critical) }
 .ladder.stale .lamp { opacity: .6 }
-.foot { padding-bottom: 8px }
+.session.wrong, .account.tall { align-items: flex-start }
+.working { color: var(--orca-foreground); font-weight: 550 }
+.trouble { display: grid; justify-items: start; gap: 4px; margin-top: 4px; padding: 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning) 11%, var(--orca-background)); font-size: 12px }
+.trouble code { margin: 0 }
+.account.tall { flex-wrap: wrap; row-gap: 4px }
+.tools { display: flex; flex-wrap: wrap; gap: 2px 14px; flex-basis: 100%; padding-inline-start: 44px }
+.tools button { padding: 2px 0; border: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px }
+.tools button:hover { color: var(--orca-foreground); text-decoration-color: currentColor }
 
 .banner { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid color-mix(in srgb, var(--warning) 70%, transparent); border-radius: var(--orca-radius); background: color-mix(in srgb, var(--warning) 12%, var(--orca-background)) }
 .banner > div { flex: 1; min-width: 0 }
@@ -139,11 +165,16 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .cords .cord-unsure { stroke: var(--c); stroke-width: 4; stroke-dasharray: .1 8 }
 .cords .ghost { stroke: var(--c); stroke-width: 2; stroke-dasharray: 6 6 }
 .rows.lines > li { padding: 9px 0; border: 0 }
+.lines .wrong [data-plug] { margin-top: 5px }
 .legend { display: flex; align-items: center; gap: 6px }
 .key { width: 22px; border-top: 3px solid currentColor }
 .key:not(:first-child) { margin-inline-start: 10px }
 .key.dashed { border-top: 2px dashed }
 .key.dotted { border-top-style: dotted }
+.manager .tabs { margin: 0; padding: 0; top: 0 }
+.manager .tab { flex: none; padding: 4px 14px; font-size: 13px }
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 36px }
+.columns > :first-child:nth-last-child(3) { grid-column: 1 / -1 }
 .manager .deck { padding: 14px }
 .manager .deck > footer { display: flex; gap: 6px; align-self: end }
 .history { display: flex; flex-wrap: wrap; gap: 12px 20px; min-height: 212px }
@@ -168,8 +199,7 @@ summary { cursor: pointer; color: var(--quiet) }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
 th, td { text-align: start; padding: 3px 0; border-top: 1px solid var(--line); font-weight: 400 }
 th { color: var(--quiet) }
-.tables { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px }
-@media (max-width: 1000px) { .desk { grid-template-columns: minmax(0, 1fr) } .tables { grid-template-columns: minmax(0, 1fr); gap: 20px } }
+@media (max-width: 1000px) { .desk { grid-template-columns: minmax(0, 1fr) } .columns { grid-template-columns: minmax(0, 1fr) } }
 @media (max-width: 620px) { .top { flex-wrap: wrap } .top .quiet { flex-basis: 100%; order: 1 } }
 
 /* Dialogs and messages */

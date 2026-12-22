@@ -1,6 +1,7 @@
-import { act, addAccount, addPin, measure, switchTo } from './actions.mjs'
+import { act, addAccount, addPin, keepRunning, measure, restart, restartAll, switchTo } from './actions.mjs'
 import { h } from './dom.mjs'
-import { forecastBasis, forecastText, percent, SESSION_PROBLEMS, sessionSource } from './format.mjs'
+import { face } from './faces.mjs'
+import { fixText, forecastBasis, forecastText, percent, SESSION_PROBLEMS, sessionSource } from './format.mjs'
 import { since, until } from './live.mjs'
 import { jack, levelTag, needleMeter, reading } from './meters.mjs'
 
@@ -98,24 +99,74 @@ export function emptyState(snapshot) {
     h('button.primary', { 'data-key': 'add', onclick: () => addAccount(snapshot) }, 'Add account'))
 }
 
+const botOf = (snapshot, id) => snapshot.bots.find((bot) => bot.id === id) ?? null
+
+export const wrongOf = (snapshot) => snapshot.sessions.filter((session) => session.problem)
+
 export function sessionRow(session, snapshot, extra) {
   const account = accountOf(snapshot, session.accountId)
   const expected = accountOf(snapshot, session.expectedId)
   const who = account?.name ?? (session.otherToken ? 'A token not saved here' : 'Unknown account')
   return h('li', { class: `session${session.problem ? ' wrong' : ''}`, 'data-session': session.pid },
-    extra ?? jack(account),
+    extra,
+    face(session.title, botOf(snapshot, session.botId), extra ? undefined : account),
     h('div.what', null,
       h('strong', { title: session.folder }, session.title),
-      h('span.quiet', { title: sessionSource(session) }, session.busy ? 'working' : 'idle', ' · ', who, account && !session.sure ? ' (probably)' : ''),
-      session.problem && h('span.warn', null, '▲ ', expected ? `Should be ${expected.name}. ` : '', SESSION_PROBLEMS[session.problem])))
+      h('span.quiet', { title: sessionSource(session) }, session.busy ? h('span.working', null, 'working') : 'idle', ' · ', who, account && !session.sure ? ' (probably)' : ''),
+      session.problem && trouble(session, account, expected)))
+}
+
+/** Why a session is on the wrong account, and the one step that puts it right. */
+function trouble(session, account, expected) {
+  const step = fixText(session)
+  const { kind, command } = session.fix ?? {}
+  return h('div.trouble', null,
+    expected && expected !== account && h('strong.warn', null, '▲ Should be ', expected.name),
+    h('p', null, SESSION_PROBLEMS[session.problem]),
+    step && h('p', null, step),
+    command && h('code', null, command),
+    kind === 'restart' && (session.waiting
+      ? h('button.small', { 'data-key': `restart-${session.pid}`, 'aria-label': `Do not restart ${session.title}`, onclick: (event) => keepRunning(event.currentTarget, session) }, 'Cancel restart')
+      : h('button.small', { 'data-key': `restart-${session.pid}`, 'aria-label': `${session.busy ? 'Restart when idle' : 'Restart'}: ${session.title}`, onclick: (event) => restart(event.currentTarget, session) }, session.busy ? 'Restart when idle' : 'Restart')))
+}
+
+/** Sessions in three groups, those needing something first. */
+export function sessionGroups(snapshot) {
+  const { sessions } = snapshot
+  if (!sessions.length) return h('p.quiet', null, 'No Claude Code session is running.')
+  const wrong = wrongOf(snapshot)
+  const right = sessions.filter((session) => !session.problem)
+  const fixable = wrong.filter((session) => session.fix?.kind === 'restart' && !session.waiting)
+  const group = (title, list, button) => list.length > 0 && h('section', null,
+    h('header', null, h('h2', null, title), button || h('span.count', null, list.length)),
+    h('ul.rows', null, list.map((session) => sessionRow(session, snapshot))))
+  return [
+    group(`On the wrong account (${wrong.length})`, wrong, fixable.length > 1 &&
+      h('button.small', { 'data-key': 'restart-all', title: 'Idle chats restart now, working ones when they finish.', onclick: (event) => restartAll(event.currentTarget, fixable) }, 'Restart all')),
+    group('Working', right.filter((session) => session.busy)),
+    group('Idle', right.filter((session) => !session.busy))
+  ]
 }
 
 export function pinRow(pin, snapshot) {
   const account = accountOf(snapshot, pin.accountId)
-  return h('li.pin', null, jack(account),
-    h('div.what', null, h('strong', { title: pin.folder }, pin.label), h('span.quiet', null, pin.kind === 'bot' ? 'Bot' : 'Project', ` · ${account?.name}`)),
+  return h('li.pin', null, face(pin.label, pin.kind === 'bot' ? botOf(snapshot, pin.target) : null, account),
+    h('div.what', null, h('strong', { title: pin.folder }, pin.label), h('span.quiet', { title: pin.folder }, account?.name)),
     h('button.small', { 'data-key': `unpin-${pin.id}`, 'aria-label': `Remove the pin for ${pin.label}`, onclick: (event) => act(event.currentTarget, 'removePin', { id: pin.id }, 'Pin removed. Running sessions keep it until they restart.') }, 'Unpin'))
 }
 
-export const pinButton = (snapshot) => h('button.small', { 'data-key': 'pin', onclick: () => addPin(snapshot) }, 'Pin')
+export function pinGroups(snapshot) {
+  const group = (title, kind) => {
+    const list = snapshot.pins.filter((pin) => pin.kind === kind)
+    return list.length > 0 && h('section', null, h('header', null, h('h2', null, title), h('span.count', null, list.length)), h('ul.rows', null, list.map((pin) => pinRow(pin, snapshot))))
+  }
+  return [
+    h('section', null,
+      h('header', null, h('p.quiet', null, 'A bot pin wins over a project pin, and a deeper folder over the one above it.'), pinButton(snapshot)),
+      !snapshot.pins.length && h('p.quiet', null, 'Nothing is pinned. Pin a bot or project to keep it on one account.')),
+    group('Bots', 'bot'), group('Projects', 'project')
+  ]
+}
+
+export const pinButton = (snapshot) => h('button.small', { 'data-key': 'pin', onclick: () => addPin(snapshot) }, 'Add pin')
 export const addButton = (snapshot) => h('button.small', { 'data-key': 'add', onclick: () => addAccount(snapshot) }, 'Add account')

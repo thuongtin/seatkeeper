@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "seatkeeper",
   "name": "Seatkeeper",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Works with Claude Code: switch between several Claude accounts, pin one to a bot or project, read real usage limits, and see which account every running session is on.",
   "author": { "name": "Thuong Tin Ho" },
   "license": "MIT",
@@ -16,8 +16,8 @@
   "screenshots": [
     {
       "path": "assets/screenshots/panel.png",
-      "alt": "The Seatkeeper panel in light and dark: two usage meters, the account list and running sessions",
-      "caption": "The side panel, light and dark"
+      "alt": "Three tabs of the Seatkeeper panel: usage meters, sessions with two on the wrong account, and pins in dark",
+      "caption": "The side panel: Usage, Sessions and Pins"
     },
     {
       "path": "assets/screenshots/manager-light.png",

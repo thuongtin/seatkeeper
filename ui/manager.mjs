@@ -4,37 +4,37 @@ import { historyChart } from './chart.mjs'
 import { h } from './dom.mjs'
 import { live } from './live.mjs'
 import { jack } from './meters.mjs'
-import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinButton, pinRow, readButton, readingLine, stateSentence, switchButton } from './parts.mjs'
+import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinGroups, readButton, readingLine, stateSentence, switchButton, wrongOf } from './parts.mjs'
 import { drawCords, patchBay } from './patchbay.mjs'
+import { createTabs } from './tabs.mjs'
 
 const root = document.querySelector('#app')
 let selected = null
 /** History of the selected account, reloaded when a new reading arrives. */
 let history = { key: '', windows: [] }
 let latest = null
+const tabs = createTabs('Seatkeeper', () => page.draw())
 
 function view(snapshot) {
   latest = snapshot
-  const { accounts, sessions, pins, global } = snapshot
+  const { accounts, sessions, global } = snapshot
   if (!accounts.length) return [banners(snapshot), emptyState(snapshot)]
   const account = accountOf(snapshot, selected) ?? accountOf(snapshot, global.accountId) ?? accounts[0]
-  const wrong = sessions.filter((session) => session.problem).length
+  const wrong = wrongOf(snapshot).length
   return [
     h('header.top', null, h('h1', null, stateSentence(snapshot)),
       h('span.quiet', null, `${sessions.length} running, `, wrong ? `${wrong} on the wrong account` : 'all where they should be'),
       global.status !== 'login' && global.status !== 'unmanaged' && h('button', { 'data-key': 'login', onclick: (event) => switchTo(event.currentTarget, null) }, 'Use /login instead'),
       addButton(snapshot)),
     banners(snapshot),
-    h('div.desk', null,
-      h('section.bay-card', null, h('h2', null, 'Patch bay'), patchBay(snapshot, account.id, select),
-        h('p.legend.quiet', null, h('span.key.solid'), 'in use', h('span.key.dashed'), 'where it should be', h('span.key.dotted'), 'probably')),
-      detail(account, snapshot)),
-    h('div.tables', null,
-      h('section', null, h('header', null, h('h2', null, 'Pins'), pinButton(snapshot)),
-        h('p.quiet', null, 'A bot pin wins over a project pin. The deepest folder wins between projects.'),
-        pins.length > 0 && h('ul.rows', null, pins.map((pin) => pinRow(pin, snapshot)))),
-      files(snapshot),
-      launcher(snapshot))
+    tabs([
+      { id: 'board', label: 'Board', alerts: wrong, content: () => h('div.desk', null,
+        h('section.bay-card', null, h('h2', null, 'Patch bay'), patchBay(snapshot, account.id, select),
+          h('p.legend.quiet', null, h('span.key.solid'), 'in use', h('span.key.dashed'), 'where it should be', h('span.key.dotted'), 'probably')),
+        detail(account, snapshot)) },
+      { id: 'pins', label: 'Pins', content: () => h('div.columns', null, pinGroups(snapshot)) },
+      { id: 'setup', label: 'Setup', content: () => h('div.columns', null, files(snapshot), launcher(snapshot)) }
+    ])
   ]
 }
 

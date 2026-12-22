@@ -1,6 +1,6 @@
 /**
  * Writes a copy of the interface that runs on invented data, for screenshots and design work:
- *   node scripts/demo.mjs /tmp/seatkeeper-demo [light|dark]
+ *   node scripts/demo.mjs /tmp/seatkeeper-demo [light|dark] [tab]
  * It has no worker, so it cannot read or change anything on this computer. The invented readings
  * go through the real window and forecast code.
  */
@@ -8,8 +8,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cyclesOf, describeWindows, windowLabel } from '../src/core/usage.mjs'
 
-const [out, theme] = process.argv.slice(2)
-if (!out) throw new Error('Usage: node scripts/demo.mjs <new folder> [light|dark]')
+const [out, theme, tab] = process.argv.slice(2)
+if (!out) throw new Error('Usage: node scripts/demo.mjs <new folder> [light|dark] [tab]')
 const root = path.resolve(import.meta.dirname, '..')
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -65,11 +65,12 @@ const account = (id, name, slot, active, sessions, pins) => ({
 })
 const session = (pid, title, folder, accountId, more) => ({
   pid, title, folder, busy: false, updatedAt: now, startedAt: now - HOUR, accountId, via: 'settings', sure: true,
-  stronger: null, otherToken: false, pinId: null, expectedId: accountId, problem: null, ...more
+  stronger: null, otherToken: false, pinId: null, expectedId: accountId, problem: null,
+  botId: null, fix: null, waiting: false, ...more
 })
 const snapshot = {
   now,
-  accounts: [account('studio', 'Studio', 0, true, 3, 0), account('client', 'Client work', 1, false, 2, 2), account('lab', 'Lab', 2, false, 0, 1)],
+  accounts: [account('studio', 'Studio', 0, true, 4, 0), account('client', 'Client work', 1, false, 2, 3), account('lab', 'Lab', 2, false, 0, 2)],
   global: {
     status: 'account', accountId: 'studio', desiredId: 'studio',
     targets: [
@@ -78,21 +79,30 @@ const snapshot = {
     ]
   },
   sessions: [
+    session(105, 'ranking-experiment', '~/code/ranking-experiment', 'studio', { expectedId: 'lab', pinId: 'p3', problem: 'pin-later', fix: { kind: 'restart' } }),
+    session(106, 'Changelog bot', '~/.orca/bots/changelog', 'studio', { botId: 'changelog', busy: true, expectedId: 'client', pinId: 'p4', problem: 'pin-changed', fix: { kind: 'restart' } }),
     session(101, 'checkout-redesign', '~/code/checkout-redesign', 'studio', { busy: true }),
     session(102, 'acme-api', '~/code/acme-api', 'client', { busy: true, via: 'pin', pinId: 'p1' }),
-    session(103, 'docs-site', '~/code/docs-site', 'studio', { sure: false, via: 'file' }),
-    session(104, 'Release notes bot', '~/.orca/bots/release-notes', 'client', { via: 'pin', pinId: 'p2' }),
-    session(105, 'ranking-experiment', '~/code/ranking-experiment', 'studio', { expectedId: 'lab', pinId: 'p3', problem: 'pin-not-applied' })
+    session(104, 'Release notes bot', '~/.orca/bots/release-notes', 'client', { botId: 'release-notes', via: 'pin', pinId: 'p2' }),
+    session(103, 'docs-site', '~/code/docs-site', 'studio', { sure: false, via: 'file' })
   ],
   pins: [
     { id: 'p1', kind: 'project', target: '/demo/acme-api', label: 'acme-api', accountId: 'client', folder: '~/code/acme-api' },
     { id: 'p2', kind: 'bot', target: 'release-notes', label: 'Release notes bot', accountId: 'client', folder: null },
+    { id: 'p4', kind: 'bot', target: 'changelog', label: 'Changelog bot', accountId: 'client', folder: null },
+    { id: 'p5', kind: 'bot', target: 'triage', label: 'Triage bot', accountId: 'lab', folder: null },
     { id: 'p3', kind: 'project', target: '/demo/ranking', label: 'ranking-experiment', accountId: 'lab', folder: '~/code/ranking-experiment' }
   ],
-  bots: [{ id: 'release-notes', name: 'Release notes bot' }],
+  bots: [
+    { id: 'release-notes', name: 'Release notes bot', avatar: '1' }, { id: 'changelog', name: 'Changelog bot', avatar: '1' },
+    { id: 'triage', name: 'Triage bot', avatar: null }
+  ],
   projects: [{ name: 'acme-api', path: '/demo/acme-api', git: true }],
   claudeFound: true, vault: 'keyring', shim: { installed: false, path: '~/.config/seatkeeper/bin/claude' }, refreshMinutes: 15
 }
+/** Drawn here, so no real bot's picture is ever in a screenshot. */
+const robot = (back, skin, eyes) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="${back}"/><path d="M64 14v20" stroke="${skin}" stroke-width="6"/><circle cx="64" cy="14" r="8" fill="${skin}"/><rect x="24" y="34" width="80" height="62" rx="18" fill="${skin}"/><rect x="36" y="48" width="56" height="26" rx="13" fill="${eyes}"/><circle cx="52" cy="61" r="6" fill="#fff"/><circle cx="76" cy="61" r="6" fill="#fff"/><path d="M34 128v-16q0-8 8-8h44q8 0 8 8v16z" fill="${skin}"/></svg>`).toString('base64')}`
+const avatars = { 'release-notes': robot('#cfe6d8', '#2f6b4f', '#12352a'), changelog: robot('#f6d9b8', '#a8552a', '#4a2110') }
 const histories = Object.fromEntries(Object.entries(history).flatMap(([id, list]) =>
   ['five_hour', 'seven_day'].map((window) => [`${id} ${window}`, { window, label: windowLabel(window), cycles: cyclesOf(list, window).slice(-12) }])))
 
@@ -100,9 +110,11 @@ fs.mkdirSync(out, { recursive: true })
 fs.cpSync(path.join(root, 'ui'), path.join(out, 'ui'), { recursive: true })
 fs.writeFileSync(path.join(out, 'ui', 'bridge.mjs'), `const snapshot = ${JSON.stringify(snapshot)}
 const histories = ${JSON.stringify(histories)}
+const avatars = ${JSON.stringify(avatars)}
 export async function request(name, input) {
   if (name === 'snapshot') return snapshot
   if (name === 'historyOf') return histories[input.id + ' ' + input.window]
+  if (name === 'avatarOf') return avatars[input.id] ?? null
   throw new Error('This is a demo with invented data.')
 }
 export const onChange = () => {}
@@ -115,6 +127,7 @@ if (theme) {
     dark: { background: '#0a0a0a', foreground: '#fafafa', card: '#171717', popover: '#171717', primary: '#e5e5e5', 'primary-foreground': '#171717', accent: '#404040', border: '#ffffff12', input: '#ffffff26', ring: '#737373' }
   }[theme]
   palette['card-foreground'] = palette['accent-foreground'] = palette.foreground
+  Object.assign(palette, { radius: '10px', 'font-sans': 'Geist, system-ui, sans-serif', 'font-mono': '"Geist Mono", ui-monospace, Menlo, monospace' })
   const rules = Object.entries(palette).map(([name, value]) => `--orca-${name}: ${value} !important;`).join(' ')
   fs.appendFileSync(path.join(out, 'ui', 'app.css'), `\n:root { ${rules} }\n.intro .needle { animation: none }\n`)
   fs.appendFileSync(path.join(out, 'ui', 'bridge.mjs'), `
@@ -125,6 +138,17 @@ const force = () => {
 }
 force()
 new MutationObserver(force).observe(root, { attributes: true, attributeFilter: ['class'] })
+`)
+}
+if (tab) {
+  fs.appendFileSync(path.join(out, 'ui', 'bridge.mjs'), `
+const open = setInterval(() => {
+  const button = document.getElementById('tab-${tab}')
+  if (!button) return
+  clearInterval(open)
+  button.click()
+  document.activeElement.blur()
+}, 20)
 `)
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'orca-plugin.json'), 'utf8'))

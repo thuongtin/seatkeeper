@@ -1,11 +1,12 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { findAvatar, readAvatar } from './avatars.mjs'
 import { listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
 import { findClaude, measure } from './measure.mjs'
-import { findPin, settingsFor } from './route.mjs'
-import { attribute, findSessions } from './sessions.mjs'
+import { botOf, findPin, settingsFor } from './route.mjs'
+import { attribute, findSessions, hasRunningCommand } from './sessions.mjs'
 import { findTargets, inspectSettings, TOKEN_KEY, writeTokens } from './settings-files.mjs'
 import { fingerprint, parseToken, redact } from './token.mjs'
 import { appendReading, cyclesOf, describeWindows, readHistory, removeHistory, windowLabel } from './usage.mjs'
@@ -15,6 +16,8 @@ const DAY = 24 * 60 * MINUTE
 /** Colour and letter positions an account can take. The first free one is used and then kept. */
 const SLOTS = 8
 const MAX_NAME = 40
+/** A chat must have been idle this long before its process is ended. */
+const QUIET = 20_000
 /** Waits after failed readings: 5, 10, 20 ... minutes, at most 2 hours. */
 const backoff = (failures) => Math.min(120, 5 * 2 ** (failures - 1)) * MINUTE
 
@@ -28,11 +31,14 @@ const originalKey = (file) => `original.${crypto.createHash('sha256').update(fil
  * @param {{
  *   paths: import('./paths.mjs').Paths, vault: Awaited<ReturnType<typeof import('./vault.mjs').openVault>>,
  *   host: {call: Function}, runtime: string, sources: string, env?: NodeJS.ProcessEnv, now?: () => number,
- *   processes?: typeof import('./sessions.mjs').listProcesses, meter?: typeof measure, log?: (text: string) => void
+ *   processes?: typeof import('./sessions.mjs').listProcesses, commandRunning?: typeof hasRunningCommand,
+ *   end?: (pid: number) => void, meter?: typeof measure, log?: (text: string) => void
  * }} options
  */
-export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes, meter = measure, log = () => {} }) {
+export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
   const measuring = new Map()
+  /** Chats to restart once they are idle, as `pid startedAt`. Forgotten when the plugin stops. */
+  const waiting = new Set()
 
   const load = async () => ({ ...emptyState(), ...(await readJson(paths.state)) })
 
@@ -120,6 +126,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   }
 
   async function readSessions(state, targets) {
+    const launcher = (await readText(paths.shim)) !== null
     const bots = await listBots()
     const routes = routesOf(state)
     const byFp = new Map(state.accounts.map((account) => [account.fp, account.id]))
@@ -132,11 +139,13 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       const settings = await inspectSettings(session.target.file)
       const expectedFp = pin?.fp ?? settings.fp
       const accountId = byFp.get(uses.fp) ?? null
+      const problem = problemOf(uses, pin, expectedFp, pinned?.setAt > session.startedAt)
       rows.push({
         pid: session.pid,
         title: session.name ?? (session.cwd ? path.basename(session.cwd) : `Process ${session.pid}`),
         folder: session.cwd && shorten(session.cwd),
         busy: session.status === 'busy',
+        botId: botOf({ cwd: session.cwd, args }, bots)?.id ?? null,
         updatedAt: session.updatedAt,
         startedAt: session.startedAt,
         accountId,
@@ -146,10 +155,67 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
         otherToken: Boolean(uses.fp) && !accountId,
         pinId: pinned?.id ?? null,
         expectedId: byFp.get(expectedFp) ?? null,
-        problem: problemOf(uses, pin, expectedFp)
+        problem,
+        fix: fixOf(session, problem, launcher),
+        waiting: waiting.has(sessionKey(session))
       })
     }
     return rows.sort((a, b) => (b.updatedAt ?? b.startedAt) - (a.updatedAt ?? a.startedAt))
+  }
+
+  /**
+   * Ends the idle process of an Orca chat that is on the wrong account. Orca keeps the conversation and
+   * starts a new process for it with the next message, and that one gets the right account. A chat that
+   * is working is never interrupted: it waits its turn here instead.
+   */
+  async function restartSession({ pid, startedAt, cancel = false }) {
+    const key = sessionKey({ pid, startedAt })
+    if (cancel) {
+      waiting.delete(key)
+      return { restarted: false }
+    }
+    const targets = await findTargets(paths)
+    const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
+    if (!row?.problem) {
+      waiting.delete(key)
+      return { restarted: false, gone: true }
+    }
+    if (row.fix?.kind !== 'restart') throw new Error('Seatkeeper cannot restart this session.')
+    const busy = await commandRunning(pid)
+    // Looked up again after everything else, so nothing slow sits between this check and the signal.
+    const session = (await findSessions(targets, processes)).find((item) => sessionKey(item) === key)
+    if (busy || session?.status !== 'idle' || session.quietSince === null || now() - session.quietSince < QUIET) {
+      waiting.add(key)
+      return { restarted: false }
+    }
+    end(pid)
+    waiting.delete(key)
+    return { restarted: true }
+  }
+
+  async function restartSessions({ sessions }) {
+    const result = { restarted: 0, waiting: 0 }
+    for (const { pid, startedAt } of sessions) {
+      const { restarted, gone } = await restartSession({ pid, startedAt })
+      if (restarted) result.restarted++
+      else if (!gone) result.waiting++
+    }
+    return result
+  }
+
+  async function restartWaiting() {
+    for (const key of [...waiting]) {
+      const [pid, startedAt] = key.split(' ').map(Number)
+      await restartSession({ pid, startedAt }).catch((error) => {
+        waiting.delete(key)
+        log(`Restart failed: ${error.message}`)
+      })
+    }
+  }
+
+  async function avatarOf({ id }) {
+    const bot = (await listBots()).find((item) => item.id === id)
+    return bot ? readAvatar(bot.dir) : null
   }
 
   const shorten = (dir) => (dir === paths.home || dir.startsWith(`${paths.home}/`) ? `~${dir.slice(paths.home.length)}` : dir)
@@ -219,7 +285,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       global,
       sessions,
       pins: state.pins.map((pin) => ({ ...pin, folder: pin.kind === 'project' ? shorten(pin.target) : null })),
-      bots: bots.map(({ id, name }) => ({ id, name })),
+      bots: await Promise.all(bots.map(async ({ id, name, dir }) => ({ id, name, avatar: (await findAvatar(dir))?.revision ?? null }))),
       projects,
       claudeFound: claude !== null,
       vault: vault.kind,
@@ -426,8 +492,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return change(async (state) => {
       accountOf(state, accountId)
       const existing = state.pins.find((pin) => pin.kind === kind && pin.target === target)
-      if (existing) existing.accountId = accountId
-      else state.pins.push({ id: crypto.randomUUID(), kind, target, label, accountId })
+      if (existing) Object.assign(existing, { accountId, setAt: now() })
+      else state.pins.push({ id: crypto.randomUUID(), kind, target, label, accountId, setAt: now() })
     })
   }
 
@@ -554,7 +620,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
 
   return {
     snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
-    measureAccount, historyOf, autoMeasure, pinLaunch, installShim, removeShim, uninstall
+    measureAccount, historyOf, avatarOf, restartSession, restartSessions, restartWaiting, autoMeasure, pinLaunch, installShim, removeShim, uninstall
   }
 }
 
@@ -569,11 +635,23 @@ function parseImport(text) {
   throw new Error('The import file is not a valid JSON object.')
 }
 
+const sessionKey = ({ pid, startedAt }) => `${pid} ${startedAt}`
+
 /** Why a session is not on the account it should be on, or null. */
-function problemOf(uses, pin, expectedFp) {
+function problemOf(uses, pin, expectedFp, pinnedLater) {
+  const unpinned = pinnedLater ? 'pin-later' : 'pin-not-applied'
   if (uses.via === 'override') return 'override'
-  if (uses.via === 'unknown') return uses.keepsOldToken ? 'old-token' : pin ? 'pin-not-applied' : null
+  if (uses.via === 'unknown') return uses.keepsOldToken ? 'old-token' : pin ? unpinned : null
   if (uses.fp === expectedFp) return null
-  if (pin) return 'pin-not-applied'
+  if (pin) return uses.via === 'pin' ? 'pin-changed' : unpinned
   return uses.via === 'pin' ? 'pin-removed' : 'own-settings'
+}
+
+/** The one step that puts a session right, or null when restarting it would not help. */
+function fixOf(session, problem, launcher) {
+  if (!problem || problem === 'override' || problem === 'own-settings') return null
+  if (problem.startsWith('pin-') && problem !== 'pin-removed' && !launcher) return { kind: 'launcher' }
+  if (session.host === 'orca') return { kind: 'restart' }
+  if (session.host === 'terminal' && session.sessionId) return { kind: 'resume', command: `claude --resume ${session.sessionId}` }
+  return null
 }

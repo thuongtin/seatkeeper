@@ -33,6 +33,13 @@ export async function listProcesses(pids) {
   return found
 }
 
+/** Whether a session has a shell command of its own still running, such as a build left in the background. */
+export async function hasRunningCommand(pid) {
+  const { stdout } = await run('ps', ['-axww', '-o', 'ppid=,args='], { env: { PATH: '/bin:/usr/bin', LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024 })
+  // Claude Code starts every shell command from a snapshot of the person's shell; its tool servers do not have one.
+  return stdout.split('\n').some((line) => Number.parseInt(line, 10) === pid && line.includes('shell-snapshots'))
+}
+
 /** Claude Code sessions running now, from the records it keeps in each configuration folder. */
 export async function findSessions(targets, processes = listProcesses) {
   const records = []
@@ -57,6 +64,9 @@ export async function findSessions(targets, processes = listProcesses) {
       pid: record.pid,
       cwd: typeof record.cwd === 'string' ? record.cwd : null,
       name: typeof record.name === 'string' ? record.name : null,
+      sessionId: typeof record.sessionId === 'string' && /^[\w-]+$/.test(record.sessionId) ? record.sessionId : null,
+      host: record.entrypoint === 'orca' ? 'orca' : record.entrypoint === 'cli' ? 'terminal' : null,
+      quietSince: typeof record.statusUpdatedAt === 'number' ? record.statusUpdatedAt : typeof record.updatedAt === 'number' ? record.updatedAt : null,
       status: typeof record.status === 'string' ? record.status : null,
       updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : null,
       startedAt: process.startedAt,

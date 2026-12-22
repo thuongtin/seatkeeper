@@ -1,25 +1,36 @@
-import { switchTo } from './actions.mjs'
+import { removeAccount, rename, replaceToken, switchTo } from './actions.mjs'
 import { h } from './dom.mjs'
 import { live } from './live.mjs'
 import { jack, ladder, reading } from './meters.mjs'
-import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinButton, pinRow, readButton, readingLine, sessionRow, stateSentence, switchButton } from './parts.mjs'
+import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinGroups, readButton, readingLine, sessionGroups, stateSentence, switchButton, wrongOf } from './parts.mjs'
+import { createTabs } from './tabs.mjs'
+
+const tabs = createTabs('Seatkeeper', () => page.draw())
 
 function view(snapshot) {
-  const { accounts, sessions, pins, now, global } = snapshot
+  const { accounts } = snapshot
   if (!accounts.length) return [banners(snapshot), emptyState(snapshot)]
+  const notices = banners(snapshot)
+  return tabs([
+    { id: 'usage', label: 'Usage', alerts: notices.length, content: () => usage(snapshot, notices) },
+    { id: 'accounts', label: 'Accounts', alerts: accounts.filter((account) => account.check?.status === 'invalid').length, content: () => manage(snapshot) },
+    { id: 'sessions', label: 'Sessions', alerts: wrongOf(snapshot).length, content: () => sessionGroups(snapshot) },
+    { id: 'pins', label: 'Pins', content: () => pinGroups(snapshot) }
+  ])
+}
+
+function usage(snapshot, notices) {
+  const { accounts, now, global } = snapshot
   const active = accountOf(snapshot, global.accountId)
-  const wrong = sessions.filter((session) => session.problem).length
+  const wrong = wrongOf(snapshot).length
+  const others = accounts.filter((account) => account !== active)
   return [
-    banners(snapshot),
+    notices,
     active ? deck(active, now) : h('section.deck.off', null, h('header', null, jack(null, { large: true }), h('h1', null, stateSentence(snapshot))),
       h('p.quiet', null, 'Usage is only known for saved accounts.')),
-    h('section', null, h('header', null, h('h2', null, 'Accounts'), addButton(snapshot)),
-      h('ul.rows', null, accounts.filter((account) => account !== active).map((account) => accountRow(account, now)), loginRow(global))),
-    h('section', null, h('header', null, h('h2', null, 'Running sessions'), h('span.count', null, wrong ? `▲ ${wrong} on the wrong account` : sessions.length)),
-      sessions.length ? h('ul.rows', null, sessions.map((session) => sessionRow(session, snapshot))) : h('p.quiet', null, 'No Claude Code session is running.')),
-    h('section', null, h('header', null, h('h2', null, 'Pins'), pinButton(snapshot)),
-      pins.length ? h('ul.rows', null, pins.map((pin) => pinRow(pin, snapshot))) : h('p.quiet', null, 'Pin a bot or project to keep it on one account.')),
-    h('p.quiet.foot', null, 'For history and the patch bay, create a Seatkeeper Manager file from Orca\'s New File menu.')
+    wrong > 0 && h('button.link.warn', { 'data-key': 'see-wrong', onclick: () => tabs.show('sessions') }, `▲ ${wrong} ${wrong === 1 ? 'session is' : 'sessions are'} on the wrong account`),
+    others.length > 0 && h('section', null, h('header', null, h('h2', null, 'Other accounts')),
+      h('ul.rows', null, others.map((account) => usageRow(account, now))))
   ]
 }
 
@@ -28,7 +39,7 @@ const deck = (account, now) =>
     h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)), readButton(account)),
     meters(account, now))
 
-const accountRow = (account, now) =>
+const usageRow = (account, now) =>
   h('li.account', null, jack(account, { plugged: account.sessions > 0 }),
     h('div.what', null, h('strong', null, account.name),
       account.check?.status === 'invalid' ? h('span.warn', null, '▲ Token refused') :
@@ -37,9 +48,31 @@ const accountRow = (account, now) =>
             h('span.quiet', null, window.id === 'five_hour' ? '5h' : '7d'), ladder(window, now), reading(window)]))),
     switchButton(account))
 
+function manage(snapshot) {
+  const { accounts, global, now } = snapshot
+  return [
+    h('section', null, h('header', null, h('h2', null, stateSentence(snapshot)), addButton(snapshot)),
+      h('ul.rows', null, accounts.map((account) => accountRow(account, now)), loginRow(global))),
+    h('p.quiet', null, 'For history and the patch bay, create a Seatkeeper Manager file from Orca\'s New File menu.')
+  ]
+}
+
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+const accountRow = (account, now) =>
+  h('li.account.tall', null, jack(account, { plugged: account.sessions > 0, large: true }),
+    h('div.what', null, h('strong', null, account.name),
+      h('span.quiet', null, `${count(account.sessions, 'session')} · ${count(account.pins, 'pin')}`), readingLine(account, now)),
+    account.active ? h('span.on', null, 'ON') : switchButton(account),
+    h('div.tools', null,
+      readButton(account),
+      h('button', { 'data-key': `rename-${account.id}`, 'aria-label': `Rename ${account.name}`, onclick: () => rename(account) }, 'Rename'),
+      h('button', { 'data-key': `replace-${account.id}`, 'aria-label': `Replace the token for ${account.name}`, onclick: () => replaceToken(account) }, 'Replace token'),
+      h('button', { 'data-key': `remove-${account.id}`, 'aria-label': `Remove ${account.name}`, onclick: () => removeAccount(account) }, 'Remove')))
+
 const loginRow = (global) =>
   global.status !== 'login' && global.status !== 'unmanaged' &&
-  h('li.account', null, jack(null), h('div.what', null, h('strong', null, '/login'), h('span.quiet', null, 'The account Claude Code is signed in to')),
+  h('li.account', null, jack(null, { large: true }), h('div.what', null, h('strong', null, '/login'), h('span.quiet', null, 'The account Claude Code is signed in to')),
     h('button', { 'data-key': 'login', 'aria-label': 'Switch to the /login account', onclick: (event) => switchTo(event.currentTarget, null) }, 'Switch'))
 
-live(document.querySelector('#app'), view)
+const page = live(document.querySelector('#app'), view)

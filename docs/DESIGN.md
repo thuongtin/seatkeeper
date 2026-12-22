@@ -16,11 +16,16 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `src/shim/` | Optional launcher for sessions Orca's hook does not cover |
 | `src/core/sessions.mjs` | Running sessions and the account of each |
 | `src/core/measure.mjs`, `usage.mjs`, `forecast.mjs` | Readings, their state, and the forecast |
+| `src/core/avatars.mjs` | Pictures of bots |
 | `ui/` | Panel and manager. They receive fingerprints and numbers, never tokens |
 
 **Switching** writes `env.CLAUDE_CODE_OAUTH_TOKEN` in `~/.claude/settings.json` and in every `claude-profiles/*/home/settings.json` of Orca. All files are parsed before the first write, and a failed write puts back the earlier ones. Other settings are kept.
 
 **Pinning** adds `--settings <private file>` to the launch. Claude Code keeps only the last `--settings`, so an existing one is merged into the private file. A launch command that needs a real shell to understand is left alone, and the session is then reported as off its pin. Order: bot, then the deepest pinned folder, then the same Git repository.
+
+**Restarting a chat** sends SIGTERM to the Claude Code process of one Orca chat. Orca keeps the conversation and starts a new process at the next message, through the launcher, which applies the pin. Before the signal the session must still be on the wrong account, have the same process id and start time, have been idle for 20 seconds, and have no shell command running. Otherwise it waits and is checked again every minute. Orca has no plugin call for this. Tried on Orca 1.4.317 with one real idle chat, by sending the signal by hand: it continued on the pinned account and remembered its earlier turn. A message sent in the instant between the last check and the signal could be cut off.
+
+**Bot pictures** are read from `avatar.png` in the bot's own folder in `~/.orca/bots`, only when shown. The panel shrinks each one and keeps it in memory. Nothing is copied to disk. Without a picture, the first letter is shown.
 
 **Starting the plugin changes nothing on disk.** Files change only after an action in the panel.
 
@@ -97,6 +102,10 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 
 - `orca plugin dev request` refuses installed plugins, and a development copy has separate secrets. An installed copy can only be filled from its panel, so the import file exists. Tokens never pass through command arguments, which `ps` shows.
 - The launcher looked for its files beside `$0`. Linked from another folder it could not find them, and it could have picked its own link as the real Claude Code. It now follows links and compares files, not folders.
+
+### Lessons from 0.2.0
+
+- Five sessions were reported on the wrong account after the first real import. All five reports were right: they had started before the pins existed. Two corrected themselves when they ended or were started again.
 
 ## Publishing
 

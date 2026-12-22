@@ -8,10 +8,10 @@ const TICK = 60_000
 const FIRST_TICK = 5_000
 
 /** Requests the panels may make, by name. Each one maps to an app method of the same name. */
-const READS = ['snapshot', 'historyOf']
+const READS = ['snapshot', 'historyOf', 'avatarOf']
 const CHANGES = [
   'addAccount', 'adoptCurrent', 'replaceToken', 'renameAccount', 'removeAccount', 'switchTo',
-  'setPin', 'removePin', 'measureAccount', 'installShim', 'removeShim', 'uninstall'
+  'setPin', 'removePin', 'measureAccount', 'restartSession', 'restartSessions', 'installShim', 'removeShim', 'uninstall'
 ]
 
 let stop = () => {}
@@ -76,6 +76,7 @@ export default function activate(orca) {
       const current = await app()
       const imported = await current.importFile()
       if (imported) log(imported.ok ? 'Import finished.' : `Import failed: ${imported.error}`)
+      await current.restartWaiting()
       await current.autoMeasure()
       changed()
     } catch (error) {
