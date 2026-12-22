@@ -124,6 +124,10 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 
 - Three of the four real accounts showed no 5-hour limit. One raw reading of one of them contained only `seven_day`, and every stored reading of the other two has the same gap, so nothing was lost on the way. The reset times had been in the data from the start; the account rows did not show them.
 
+### Lessons from 0.2.2
+
+- After "Restart all" had put every session in the queue, the button stayed on the page with nothing left to do. It is kept while it shows its result, and nothing drew the page again afterwards. The page is now drawn when a result ends. The earlier check missed it because its invented sessions did not change after the click.
+
 ## Publishing
 
 Checked 2026-12-23. Sources: [add a plugin](https://orca.dev/plugins/add/), [listing policy](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-listing-policy.md), and `orca skills get orca-plugin-authoring`.

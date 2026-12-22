@@ -11,6 +11,10 @@ const FAILED_FOR = 8000
  */
 const states = new Map()
 const looks = new WeakMap()
+const atRest = new Set()
+
+/** Calls `listener` when a button stops showing its result: only then may a finished one leave the page. */
+export const onRest = (listener) => atRest.add(listener)
 
 export const phaseOf = (key) => states.get(key)?.phase ?? null
 
@@ -73,7 +77,11 @@ export async function track(key, { busy, done }, job) {
   const settle = (phase, label, time) => {
     const state = { phase, label, width }
     set(key, state)
-    setTimeout(() => states.get(key) === state && set(key, null), time)
+    setTimeout(() => {
+      if (states.get(key) !== state) return
+      set(key, null)
+      for (const listener of atRest) listener()
+    }, time)
   }
   try {
     const result = await job((label, part) => set(key, { phase: 'busy', label, part, width }))

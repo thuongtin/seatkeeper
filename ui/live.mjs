@@ -1,5 +1,5 @@
 import { onChange, request } from './bridge.mjs'
-import { cta } from './cta.mjs'
+import { cta, onRest } from './cta.mjs'
 import { h, render } from './dom.mjs'
 import { ago, brief, duration } from './format.mjs'
 
@@ -64,6 +64,7 @@ export function live(root, view, after = () => {}) {
   }
 
   onChange(refresh)
+  onRest(draw)
   setInterval(() => document.hidden || refresh(), POLL)
   setInterval(tickClocks, TICK)
   document.addEventListener('visibilitychange', () => document.hidden || refresh())
