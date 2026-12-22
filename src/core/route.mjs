@@ -9,8 +9,8 @@ import path from 'node:path'
 
 /** Subcommands that manage Claude Code itself and must see the user's own sign-in. */
 const SUBCOMMANDS = new Set([
-  'agents', 'auth', 'config', 'doctor', 'install', 'mcp', 'migrate-installer', 'plugin', 'plugins',
-  'project', 'remote-control', 'setup-token', 'update', 'upgrade'
+  'agents', 'auth', 'config', 'doctor', 'install', 'login', 'logout', 'mcp', 'migrate-installer', 'plugin',
+  'plugins', 'project', 'remote-control', 'setup-token', 'update', 'upgrade'
 ])
 
 const real = (file) => {

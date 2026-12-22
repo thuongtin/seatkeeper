@@ -91,6 +91,11 @@ Not tested: a real token, the launcher as Orca's Claude command, Linux, and Orca
 
 Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), not strings. Run `orca plugin validate .` after each manifest edit.
 
+### Lessons from 0.1.1
+
+- `orca plugin dev request` refuses installed plugins, and a development copy has separate secrets. An installed copy can only be filled from its panel, so the import file exists. Tokens never pass through command arguments, which `ps` shows.
+- The launcher looked for its files beside `$0`. Linked from another folder it could not find them, and it could have picked its own link as the real Claude Code. It now follows links and compares files, not folders.
+
 ## Publishing
 
 Checked 2026-12-23. Sources: [add a plugin](https://orca.dev/plugins/add/), [listing policy](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-listing-policy.md), and `orca skills get orca-plugin-authoring`.

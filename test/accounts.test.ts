@@ -179,3 +179,48 @@ describe('accounts and switching', () => {
     assert.equal(calls, 1, 'not again within the interval')
   })
 })
+
+describe('import file', () => {
+  const leave = (value: unknown, mode = 0o600) => {
+    box.write(box.paths.importFile, value as string)
+    fs.chmodSync(box.paths.importFile, mode)
+  }
+
+  test('takes over accounts, pins, the shared account and the launcher, then leaves no token behind', async () => {
+    const { app } = makeApp(box)
+    assert.equal(await app.importFile(), null)
+    const project = path.join(box.home, 'app')
+    fs.mkdirSync(project)
+    const accounts = ['One', 'Two'].map((name) => ({ name, token: fakeToken(name) }))
+    leave({ accounts })
+    assert.equal((await app.importFile())?.ok, true)
+    assert.equal(fs.existsSync(box.paths.shim), false)
+    leave({ accounts, pins: [{ kind: 'project', target: project, account: 'Two' }], switchTo: 'One', launcher: true })
+    const result = await app.importFile()
+    assert.deepEqual(result?.accounts, [{ name: 'One', added: false }, { name: 'Two', added: false }])
+    assert.deepEqual([result?.ok, result?.pins, result?.switchedTo, result?.launcher], [true, 1, 'One', true])
+    assert.equal(box.read(box.main).env.CLAUDE_CODE_OAUTH_TOKEN, fakeToken('One'))
+    assert.equal(fs.existsSync(box.paths.importFile), false)
+    assert.ok(!fs.readFileSync(box.paths.importResult, 'utf8').includes('sk-ant-'))
+    const { accounts: saved } = await app.snapshot()
+    assert.deepEqual(saved.map((item) => item.pins), [0, 1])
+  })
+
+  test('a file others can read, a broken one or an unknown name changes nothing and is deleted', async () => {
+    const { app } = makeApp(box)
+    const bad = [
+      [{ accounts: [{ name: 'One', token: fakeToken('One') }] }, 0o644],
+      [`{"accounts": ${fakeToken('One')}`, 0o600],
+      [{ switchTo: 'Nobody', launcher: true }, 0o600]
+    ] as const
+    for (const [value, mode] of bad) {
+      leave(value, mode)
+      const result = await app.importFile()
+      assert.equal(result?.ok, false)
+      assert.ok(result?.error && !result.error.includes('sk-ant-'))
+      assert.equal(fs.existsSync(box.paths.importFile), false)
+    }
+    assert.deepEqual((await app.snapshot()).accounts, [])
+    assert.equal(fs.existsSync(box.paths.shim), false)
+  })
+})

@@ -7,7 +7,7 @@ import { findClaude, measure } from './measure.mjs'
 import { findPin, settingsFor } from './route.mjs'
 import { attribute, findSessions } from './sessions.mjs'
 import { findTargets, inspectSettings, TOKEN_KEY, writeTokens } from './settings-files.mjs'
-import { fingerprint, parseToken } from './token.mjs'
+import { fingerprint, parseToken, redact } from './token.mjs'
 import { appendReading, cyclesOf, describeWindows, readHistory, removeHistory, windowLabel } from './usage.mjs'
 
 const MINUTE = 60_000
@@ -284,6 +284,58 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     })
   }
 
+  /**
+   * Takes over accounts and pins from another tool or computer through a private file, so tokens need
+   * no pasting. The file is deleted before anything else happens; the result never holds a token.
+   * A failed account stops the import before any pin or switch.
+   */
+  async function importFile() {
+    const stat = await fs.lstat(paths.importFile).catch(() => null)
+    if (!stat) return null
+    const result = { at: now(), ok: false, accounts: [], pins: 0, switchedTo: null, launcher: false, error: null }
+    try {
+      const safe = stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0
+      const text = safe ? await fs.readFile(paths.importFile, 'utf8') : null
+      await fs.rm(paths.importFile, { force: true })
+      if (!safe) throw new Error('The import file was readable by others, so it was deleted unused. Create it with mode 600.')
+      await applyImport(parseImport(text), result)
+      result.ok = true
+    } catch (error) {
+      result.error = redact(error.message)
+    }
+    await writePrivateJson(paths.importResult, result)
+    return result
+  }
+
+  async function applyImport({ accounts = [], pins = [], switchTo: active, launcher }, result) {
+    for (const { name, token } of accounts) {
+      const fp = fingerprint(parseToken(token))
+      const saved = (await load()).accounts.find((account) => account.fp === fp)
+      if (!saved) await addAccount({ name, token })
+      result.accounts.push({ name: saved?.name ?? name, added: !saved })
+    }
+    const state = await load()
+    const idOf = (name) => {
+      const account = state.accounts.find((item) => item.name === name)
+      if (!account) throw new Error(`There is no account named ${name}.`)
+      return account.id
+    }
+    const wanted = pins.map(({ kind, target, account }) => ({ kind, target, accountId: idOf(account) }))
+    const activeId = active === undefined ? undefined : idOf(active)
+    for (const pin of wanted) {
+      await setPin(pin)
+      result.pins++
+    }
+    if (activeId !== undefined) {
+      await switchTo({ id: activeId })
+      result.switchedTo = active
+    }
+    if (launcher) {
+      await installShim()
+      result.launcher = true
+    }
+  }
+
   /** Saves the token already in settings.json, so nobody has to find and paste it again. */
   async function adoptCurrent({ name }) {
     const known = new Set((await load()).accounts.map((account) => account.fp))
@@ -501,9 +553,20 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   }
 
   return {
-    snapshot, addAccount, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
+    snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
     measureAccount, historyOf, autoMeasure, pinLaunch, installShim, removeShim, uninstall
   }
+}
+
+/** JSON.parse quotes the text it fails on, which here could be part of a token. */
+function parseImport(text) {
+  try {
+    const value = JSON.parse(text)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch {
+    // Reported below without the text.
+  }
+  throw new Error('The import file is not a valid JSON object.')
 }
 
 /** Why a session is not on the account it should be on, or null. */

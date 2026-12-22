@@ -2,14 +2,24 @@
 # Seatkeeper launch shim. Finds the account pinned to this bot or folder, then becomes the real
 # Claude Code: same process id, arguments, signals and open files. If anything here fails, Claude
 # Code starts exactly as it would without the shim.
-self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+#
+# It may be linked from another folder on PATH, so follow links to find the files kept beside it.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+done
+self_dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
 
 real=
 old_ifs=$IFS
 IFS=:
 for dir in $PATH; do
   [ -x "$dir/claude" ] && [ ! -d "$dir/claude" ] || continue
-  [ "$(CDPATH= cd -- "$dir" 2>/dev/null && pwd -P)" = "$self_dir" ] && continue
+  [ "$dir/claude" -ef "$self_dir/claude" ] && continue
   real=$dir/claude
   break
 done

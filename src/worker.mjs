@@ -16,7 +16,7 @@ const CHANGES = [
 
 let stop = () => {}
 
-/** Starting only reads. Nothing on disk changes until the person does something in the panel. */
+/** Starting only reads. Nothing on disk changes until the person acts in the panel or leaves an import file. */
 export default function activate(orca) {
   if (process.platform === 'win32') {
     orca.log('Seatkeeper supports macOS and Linux only.')
@@ -73,7 +73,10 @@ export default function activate(orca) {
     if (busy) return
     busy = true
     try {
-      await (await app()).autoMeasure()
+      const current = await app()
+      const imported = await current.importFile()
+      if (imported) log(imported.ok ? 'Import finished.' : `Import failed: ${imported.error}`)
+      await current.autoMeasure()
       changed()
     } catch (error) {
       log(`Background check failed: ${error.message}`)

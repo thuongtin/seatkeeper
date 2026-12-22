@@ -29,6 +29,8 @@ export function resolvePaths(env = process.env, platform = process.platform) {
     shim: path.join(root, 'bin', 'claude'),
     meter: path.join(root, 'meter'),
     lock: path.join(root, 'lock'),
+    importFile: path.join(root, 'import.json'),
+    importResult: path.join(root, 'import-result.json'),
     claudeDir: path.join(home, '.claude'),
     orcaProfiles: path.join(orcaData, 'claude-profiles'),
     orcaPlugins: path.join(orcaData, 'plugins'),

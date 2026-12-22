@@ -30,6 +30,23 @@ Setup tokens last one year. Sessions that use one have no Remote Control and no 
 
 Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sessions need the launcher: install it from the manager, then set its path as the Claude command in Orca's settings.
 
+If you already have a launcher folder early on your `PATH`, you can link to it instead: `ln -s ~/.config/seatkeeper/bin/claude <folder>/claude`.
+
+### Moving in from another tool
+
+Leave a file named `import.json` in `~/.config/seatkeeper` with mode 600. Within a minute Seatkeeper deletes it, checks each token, and writes what it did to `import-result.json`, without tokens. All fields are optional:
+
+```json
+{
+  "accounts": [{ "name": "Work", "token": "sk-ant-oat01-..." }],
+  "pins": [{ "kind": "project", "target": "/path/to/project", "account": "Work" }],
+  "switchTo": "Work",
+  "launcher": true
+}
+```
+
+Create the file with `umask 077` so it is never readable by others, and turn the other tool off first: two launchers should not run together. If one account fails, no pin or switch is made.
+
 ## Cost of a reading
 
 A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window.

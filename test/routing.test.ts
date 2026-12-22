@@ -115,6 +115,17 @@ describe('launch shim', () => {
     assert.match(stdout, /typed/)
   })
 
+  test('works when linked from another folder on PATH, without finding itself', async () => {
+    const { project } = await install()
+    const linked = path.join(box.home, 'linked')
+    fs.mkdirSync(linked)
+    fs.symlinkSync('../.config/seatkeeper/bin/claude', path.join(linked, 'claude'))
+    const env = { PATH: `${linked}:${path.join(box.home, 'real')}:/usr/bin:/bin`, HOME: box.home }
+    const { stdout, status } = spawnSync(path.join(linked, 'claude'), ['-p', 'x'], { cwd: project, input: '', encoding: 'utf8', env, timeout: 10_000 })
+    assert.equal(status, 7)
+    assert.match(stdout, /\[--settings\]\n\[.*\/pins\/[0-9a-f]{16}\.json\]\n\[-p\]/)
+  })
+
   test('changes nothing outside a pin, for management commands, or when it breaks', async () => {
     const { run, project } = await install()
     assert.doesNotMatch(run(box.home, ['-p', 'x']).stdout, /settings/)
