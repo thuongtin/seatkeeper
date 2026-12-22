@@ -27,10 +27,10 @@ A session keeps the settings it started with, so one that was running before you
 | Session | Step |
 | --- | --- |
 | Orca chat, idle | **Restart** ends its idle process. The conversation stays, and your next message continues it on the right account |
-| Orca chat, working | **Restart when idle** leaves it alone until it has finished and no command of its own is running, then does the same. Checked once a minute; forgotten if the plugin restarts |
+| Orca chat, working | **Restart when idle** leaves it alone until it has finished and no command of its own is running, then does the same. Checked once a minute. **Cancel restart** takes it back |
 | Terminal | Type `/exit`, then run the `claude --resume` command shown |
 
-Nothing is restarted unless you choose it. Timers a chat has set for itself end with its process.
+Nothing is restarted unless you choose it. A waiting restart is kept when the plugin or Orca restarts. It is then checked again, and dropped if its session has ended, has changed, or is already on the right account. Timers a chat has set for itself end with its process.
 
 ## Requirements
 

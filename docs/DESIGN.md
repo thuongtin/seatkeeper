@@ -15,6 +15,7 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `src/core/route.mjs`, `launch-command.mjs` | Which pin a launch falls under, and how it is applied |
 | `src/shim/` | Optional launcher for sessions Orca's hook does not cover |
 | `src/core/sessions.mjs` | Running sessions and the account of each |
+| `src/core/queue.mjs` | Restarts that wait for a chat to finish |
 | `src/core/measure.mjs`, `usage.mjs`, `forecast.mjs` | Readings, their state, and the forecast |
 | `src/core/avatars.mjs` | Pictures of bots |
 | `ui/cta.mjs`, `ui/icons.mjs` | Every button: its look, and its working, done and failed states, which outlive a redraw |
@@ -25,6 +26,8 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 **Pinning** adds `--settings <private file>` to the launch. Claude Code keeps only the last `--settings`, so an existing one is merged into the private file. A launch command that needs a real shell to understand is left alone, and the session is then reported as off its pin. Order: bot, then the deepest pinned folder, then the same Git repository.
 
 **Restarting a chat** sends SIGTERM to the Claude Code process of one Orca chat. Orca keeps the conversation and starts a new process at the next message, through the launcher, which applies the pin. Before the signal the session must still be on the wrong account, have the same process id and start time, have been idle for 20 seconds, and have no shell command running. Otherwise it waits and is checked again every minute. Orca has no plugin call for this. Tried on Orca 1.4.317 with one real idle chat, by sending the signal by hand: it continued on the pinned account and remembered its earlier turn. A message sent in the instant between the last check and the signal could be cut off.
+
+**Waiting restarts** are kept in `~/.config/seatkeeper/restarts.json` (0600): process id, start time and conversation id, no titles. The file is the only copy and is read at every check, so an update or a restart of Orca loses nothing. All three values must still match, and the session must still need the restart, or the entry is dropped. An entry stays while its process runs but its record cannot be read. It is taken out before the signal is sent, so a crash at that moment loses one restart and never repeats it. Entries that cannot be read are dropped at the next check, and the log says so.
 
 **Bot pictures** are read from `avatar.png` in the bot's own folder in `~/.orca/bots`, only when shown. The panel shrinks each one and keeps it in memory. Nothing is copied to disk. Without a picture, the first letter is shown.
 
@@ -127,6 +130,10 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 ### Lessons from 0.2.2
 
 - After "Restart all" had put every session in the queue, the button stayed on the page with nothing left to do. It is kept while it shows its result, and nothing drew the page again afterwards. The page is now drawn when a result ends. The earlier check missed it because its invented sessions did not change after the click.
+
+### Lessons from 0.2.3
+
+- Updating to 0.2.2 lost three waiting restarts, because the list was only in memory. Anything a person has asked for and that has not happened yet belongs on disk.
 
 ## Publishing
 

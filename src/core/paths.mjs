@@ -28,6 +28,7 @@ export function resolvePaths(env = process.env, platform = process.platform) {
     bin: path.join(root, 'bin'),
     shim: path.join(root, 'bin', 'claude'),
     meter: path.join(root, 'meter'),
+    queue: path.join(root, 'restarts.json'),
     lock: path.join(root, 'lock'),
     importFile: path.join(root, 'import.json'),
     importResult: path.join(root, 'import-result.json'),

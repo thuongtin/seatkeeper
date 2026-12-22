@@ -2,11 +2,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { findAvatar, readAvatar } from './avatars.mjs'
-import { listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
+import { isAlive, listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
 import { findClaude, measure } from './measure.mjs'
+import { openQueue, sessionKey } from './queue.mjs'
 import { botOf, findPin, settingsFor } from './route.mjs'
-import { attribute, findSessions, hasRunningCommand } from './sessions.mjs'
+import { attribute, findSessions, hasRunningCommand, listProcesses } from './sessions.mjs'
 import { findTargets, inspectSettings, TOKEN_KEY, writeTokens } from './settings-files.mjs'
 import { fingerprint, parseToken, redact } from './token.mjs'
 import { appendReading, cyclesOf, describeWindows, readHistory, removeHistory, windowLabel } from './usage.mjs'
@@ -18,6 +19,8 @@ const SLOTS = 8
 const MAX_NAME = 40
 /** A chat must have been idle this long before its process is ended. */
 const QUIET = 20_000
+/** How long a process may take to close after it was told to. */
+const EXIT_TIME = 30_000
 /** Waits after failed readings: 5, 10, 20 ... minutes, at most 2 hours. */
 const backoff = (failures) => Math.min(120, 5 * 2 ** (failures - 1)) * MINUTE
 
@@ -31,14 +34,15 @@ const originalKey = (file) => `original.${crypto.createHash('sha256').update(fil
  * @param {{
  *   paths: import('./paths.mjs').Paths, vault: Awaited<ReturnType<typeof import('./vault.mjs').openVault>>,
  *   host: {call: Function}, runtime: string, sources: string, env?: NodeJS.ProcessEnv, now?: () => number,
- *   processes?: typeof import('./sessions.mjs').listProcesses, commandRunning?: typeof hasRunningCommand,
+ *   processes?: typeof listProcesses, alive?: typeof isAlive, commandRunning?: typeof hasRunningCommand,
  *   end?: (pid: number) => void, meter?: typeof measure, log?: (text: string) => void
  * }} options
  */
-export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
+export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
   const measuring = new Map()
-  /** Chats to restart once they are idle, as `pid startedAt`. Forgotten when the plugin stops. */
-  const waiting = new Set()
+  const queue = openQueue(paths)
+  /** When each process was told to end, so one that is still closing is not told twice. */
+  const ended = new Map()
 
   const load = async () => ({ ...emptyState(), ...(await readJson(paths.state)) })
 
@@ -130,6 +134,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     const bots = await listBots()
     const routes = routesOf(state)
     const byFp = new Map(state.accounts.map((account) => [account.fp, account.id]))
+    const queued = new Map((await queue.list().catch(() => [])).map((entry) => [sessionKey(entry), entry]))
     const rows = []
     for (const session of await findSessions(targets, processes)) {
       const args = session.args.split(' ')
@@ -157,7 +162,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
         expectedId: byFp.get(expectedFp) ?? null,
         problem,
         fix: fixOf(session, problem, launcher),
-        waiting: waiting.has(sessionKey(session))
+        sessionId: session.sessionId,
+        waiting: queued.get(sessionKey(session))?.sessionId === session.sessionId
       })
     }
     return rows.sort((a, b) => (b.updatedAt ?? b.startedAt) - (a.updatedAt ?? a.startedAt))
@@ -166,41 +172,93 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   /**
    * Ends the idle process of an Orca chat that is on the wrong account. Orca keeps the conversation and
    * starts a new process for it with the next message, and that one gets the right account. A chat that
-   * is working is never interrupted: it waits its turn here instead.
+   * is working is never interrupted: it waits its turn in the queue instead.
    */
   async function restartSession({ pid, startedAt, cancel = false }) {
     const key = sessionKey({ pid, startedAt })
     if (cancel) {
-      waiting.delete(key)
+      await queue.take(key)
       return { restarted: false }
     }
     const targets = await findTargets(paths)
     const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
-    if (!row?.problem) {
-      waiting.delete(key)
+    if (!row?.problem || justEnded(key)) {
+      await queue.take(key)
       return { restarted: false, gone: true }
     }
     if (row.fix?.kind !== 'restart') throw new Error('Seatkeeper cannot restart this session.')
-    const busy = await commandRunning(pid)
-    // Looked up again after everything else, so nothing slow sits between this check and the signal.
-    const session = (await findSessions(targets, processes)).find((item) => sessionKey(item) === key)
-    if (busy || session?.status !== 'idle' || session.quietSince === null || now() - session.quietSince < QUIET) {
-      waiting.add(key)
+    if (!(await isQuiet(row, targets)) || !(await endOnce(row, targets))) {
+      await queue.add({ pid, startedAt, sessionId: row.sessionId })
       return { restarted: false }
     }
-    end(pid)
-    waiting.delete(key)
+    await queue.take(key)
     return { restarted: true }
   }
 
-  async function restartWaiting() {
-    for (const key of [...waiting]) {
-      const [pid, startedAt] = key.split(' ').map(Number)
-      await restartSession({ pid, startedAt }).catch((error) => {
-        waiting.delete(key)
-        log(`Restart failed: ${error.message}`)
-      })
+  /** The same process and conversation, idle for a while, with no command of its own running. */
+  async function isQuiet({ pid, startedAt, sessionId }, targets) {
+    if (await commandRunning(pid)) return false
+    return isIdle({ pid, startedAt, sessionId }, targets)
+  }
+
+  async function isIdle(entry, targets) {
+    const session = (await findSessions(targets, processes)).find((item) => sessionKey(item) === sessionKey(entry))
+    return session?.sessionId === entry.sessionId && session.status === 'idle' && session.quietSince !== null && now() - session.quietSince >= QUIET
+  }
+
+  const justEnded = (key) => now() - (ended.get(key) ?? -Infinity) < EXIT_TIME
+
+  /** Looks once more, so nothing slow sits between the last check and the signal. */
+  async function endOnce(entry, targets) {
+    if (!(await isIdle(entry, targets)) || justEnded(sessionKey(entry))) return false
+    ended.set(sessionKey(entry), now())
+    try {
+      end(entry.pid)
+    } catch (error) {
+      ended.delete(sessionKey(entry))
+      throw error
     }
+    return true
+  }
+
+  /**
+   * Goes through the queue, which may be from before the plugin was updated or Orca was restarted, so
+   * nothing in it is trusted: each entry is compared with what is running now.
+   */
+  async function restartWaiting() {
+    try {
+      if (await queue.repair()) log('The list of waiting restarts was damaged. What could not be read was dropped.')
+      for (const entry of await queue.list()) {
+        await restartQueued(entry).catch((error) => log(`A waiting restart was put off: ${error.message}`))
+      }
+    } catch (error) {
+      log(`The list of waiting restarts could not be used: ${error.message}`)
+    }
+  }
+
+  async function restartQueued(entry) {
+    const key = sessionKey(entry)
+    const targets = await findTargets(paths)
+    const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
+    if (!row && (await mayStillRun(entry))) return
+    if (!row || row.sessionId !== entry.sessionId || row.fix?.kind !== 'restart') {
+      if (await queue.take(key)) log('A waiting restart was dropped: its session has ended, changed, or no longer needs it.')
+      return
+    }
+    // Taken out before the signal: a crash in between then loses one restart instead of repeating it.
+    if (!(await isQuiet(entry, targets)) || !(await queue.take(key))) return
+    let done = false
+    try {
+      done = await endOnce(entry, targets)
+    } finally {
+      if (!done && !justEnded(key)) await queue.add(entry)
+    }
+  }
+
+  /** A session's record can be unreadable for a moment while Claude Code writes it. */
+  async function mayStillRun({ pid, startedAt }) {
+    const process = (await processes([pid])).get(pid)
+    return process ? process.startedAt === startedAt : alive(pid)
   }
 
   async function avatarOf({ id }) {
@@ -624,8 +682,6 @@ function parseImport(text) {
   }
   throw new Error('The import file is not a valid JSON object.')
 }
-
-const sessionKey = ({ pid, startedAt }) => `${pid} ${startedAt}`
 
 /** Why a session is not on the account it should be on, or null. */
 function problemOf(uses, pin, expectedFp, pinnedLater) {
