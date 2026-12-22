@@ -12,15 +12,17 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 
 - **Switch.** New Claude Code sessions use the chosen account, in your terminal and in Orca's Claude profiles. Running sessions that follow `settings.json` move over at their next request.
 - **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored.
-- **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with a countdown to each reset.
+- **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with the time left until each reset. Some accounts report no 5-hour limit; the panel then says "not reported".
 - **Forecast.** Whether a limit may run out before its reset, as a range based on your own readings. With too few readings it says so instead of guessing.
 - **Check.** Each running session shows its bot's picture and the account it uses. A session on the wrong one is marked, with the reason and a way to fix it.
 
 The panel has four tabs: **Usage**, **Accounts**, **Sessions** and **Pins**. A red number on a tab counts what needs fixing there. The arrow keys move between tabs.
 
+Each button shows when it is working, when it is done, and when it failed. The amber one is the fix to make first.
+
 ## When a session is on the wrong account
 
-A session keeps the settings it started with, so one that was running before you set a pin does not follow it. The Sessions tab says why, and offers one step:
+A session keeps the settings it started with, so one that was running before you set a pin does not follow it. The Sessions tab says why, and offers one step for each, or **Restart all** for every chat at once:
 
 | Session | Step |
 | --- | --- |

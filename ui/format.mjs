@@ -16,6 +16,10 @@ export function duration(ms) {
   return `${minutes} min`
 }
 
+/** The same countdown where there is little room: `2d 4h`, `3h 12m`, `<1m`. */
+export const brief = (ms) =>
+  ms < MINUTE ? '<1m' : duration(ms).replace(' min', 'm').replace(' h', 'h').replace(' d', 'd')
+
 export const ago = (at, now) => (now - at < MINUTE ? 'just now' : `${duration(now - at)} ago`)
 
 const hour12 = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12
@@ -80,31 +84,17 @@ export const LEVELS = {
 }
 
 export const SESSION_PROBLEMS = {
-  'pin-later': 'It started before the pin was set.',
-  'pin-not-applied': 'It started without its pin: before the pin was set, or not through the launcher.',
-  'pin-changed': 'Its pin changed after it started.',
-  'pin-removed': 'It still uses a pin that was removed.',
-  'own-settings': 'It was started with its own settings file. Pin its folder to choose the account.',
-  'old-token': 'It keeps the token from before the switch to /login.',
+  'pin-later': 'Started before the pin was set.',
+  'pin-not-applied': 'Started without the pin: before it was set, or not through the launcher.',
+  'pin-changed': 'The pin changed after the start.',
+  'pin-removed': 'Still uses a pin that was removed.',
+  'own-settings': 'Started with its own settings file. Pin the folder to choose the account.',
+  'old-token': 'Keeps the token from before the switch to /login.',
   override: 'A stronger credential is used instead. Remove it from the settings file.'
 }
 
-/** What to do about a wrong session, in one step. */
-export function fixText(session) {
-  if (session.waiting) return 'Restarts once it has been idle for a moment.'
-  switch (session.fix?.kind) {
-    case 'restart':
-      return session.busy
-        ? 'It is working, so it is left alone. It can restart as soon as it finishes.'
-        : 'Restart it: the conversation stays, and your next message continues it on the right account.'
-    case 'resume':
-      return session.busy ? 'When it finishes, type /exit, then run:' : 'In its terminal, type /exit, then run:'
-    case 'launcher':
-      return 'Install the launcher first (Manager, Setup tab), then restart it.'
-    default:
-      return null
-  }
-}
+/** How to restart a session that only its own terminal can restart. */
+export const fixText = (session) => (session.busy ? 'When it finishes, type /exit, then run:' : 'In its terminal, type /exit, then run:')
 
 export function sessionSource(session) {
   switch (session.via) {

@@ -20,6 +20,7 @@ const HATCH = () =>
       s('line.hatch-line', { x1: 0, y1: 0, x2: 0, y2: 5 })))
 
 export function describe(window, now) {
+  if (window.state === 'missing') return `${window.label} limit: Claude does not report one for this account`
   if (window.state === 'reset') return `${window.label} limit: reset, not read since`
   const least = window.state === 'stale' ? 'at least ' : ''
   const resets = window.resetsAt ? `, resets in ${duration(window.resetsAt - now)}` : ''
@@ -28,7 +29,7 @@ export function describe(window, now) {
 
 /** An analogue meter: needle = used, inner band = where the forecast expects it at the reset. */
 export function needleMeter(window, now) {
-  const { used, state, forecast } = window
+  const { used, state } = window
   const ticks = Array.from({ length: 11 }, (_, i) => {
     const major = i % 5 === 0
     const [x1, y1] = point(i / 10, R - (major ? 9 : 5))
@@ -39,7 +40,7 @@ export function needleMeter(window, now) {
     const [x, y] = point(value / 100, R + 9)
     return s('text.tick-label', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, String(value))
   })
-  const range = forecast.atReset
+  const range = window.forecast?.atReset
   const degrees = ((used ?? 0) - 0.5) * SWEEP
   return s('svg.needle-meter', { viewBox: '10 10 140 73', role: 'img', 'aria-label': describe(window, now) },
     HATCH(),
@@ -49,24 +50,25 @@ export function needleMeter(window, now) {
     ticks,
     labels,
     range && s('path.range', { d: arc(range.low, Math.max(range.high, range.low + 0.012), R - 13) }),
-    state !== 'reset' &&
+    state !== 'reset' && state !== 'missing' &&
       s('g.needle', { style: { '--turn': `${degrees}deg` } },
         s('path', { d: `M${CX - 1.6} ${CY}L${CX - 0.5} ${CY - R + 3}h1L${CX + 1.6} ${CY}Z` })),
     s('circle.pivot', { cx: CX, cy: CY, r: 15 }))
 }
 
-/** A row of twenty lamps, 5% each. */
-export function ladder(window, now) {
+/** A row of twenty lamps, 5% each. The words beside it say the same, so it is not read aloud. */
+export function ladder(window) {
   const cells = Array.from({ length: 20 }, (_, i) => {
     const start = i / 20
     const lit = window.used === null ? 0 : Math.min(1, Math.max(0, (window.used - start) * 20))
     const zone = start >= 0.9 ? 'critical' : start >= 0.75 ? 'warning' : 'good'
     return h('i', { class: `lamp ${zone}`, style: { '--lit': `${Math.round(lit * 100)}%` } })
   })
-  return h('span', { class: `ladder ${window.state}`, role: 'img', 'aria-label': describe(window, now) }, cells)
+  return h('span', { class: `ladder ${window.state}`, 'aria-hidden': 'true' }, cells)
 }
 
 export function reading(window) {
+  if (window.state === 'missing') return h('span.reading.none', null, 'none')
   if (window.state === 'reset') return h('span.reading.none', { title: 'The window has reset and nobody has read it since.' }, 'reset')
   return h('span.reading', null, window.state === 'stale' && h('span.least', null, 'at least '), percent(window.used))
 }

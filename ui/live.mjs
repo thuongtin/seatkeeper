@@ -1,17 +1,21 @@
 import { onChange, request } from './bridge.mjs'
+import { cta } from './cta.mjs'
 import { h, render } from './dom.mjs'
-import { ago, duration } from './format.mjs'
+import { ago, brief, duration } from './format.mjs'
 
 const POLL = 15_000
 const TICK = 10_000
 
 /** Texts that depend on the clock are updated in place, so the page is only redrawn for news. */
 export const until = (at, now) => h('time', { 'data-until': at }, duration(at - now))
+export const untilBrief = (at, now) => h('time', { 'data-until': at, 'data-brief': true }, brief(at - now))
 export const since = (at, now) => h('time', { 'data-since': at }, ago(at, now))
 
 function tickClocks() {
   const now = Date.now()
-  for (const node of document.querySelectorAll('[data-until]')) node.textContent = duration(Math.max(0, node.dataset.until - now))
+  for (const node of document.querySelectorAll('[data-until]')) {
+    node.textContent = ('brief' in node.dataset ? brief : duration)(Math.max(0, node.dataset.until - now))
+  }
   for (const node of document.querySelectorAll('[data-since]')) node.textContent = ago(Number(node.dataset.since), now)
 }
 
@@ -48,7 +52,7 @@ export function live(root, view, after = () => {}) {
     } catch (error) {
       if (!latest) {
         render(root, h('div.empty', { role: 'alert' }, h('h2', null, 'Seatkeeper is not answering'), h('p', null, error?.message ?? 'Unknown error'),
-          h('button', { onclick: refresh }, 'Try again')))
+          cta({ key: 'retry', tone: 'fix', icon: 'restart', label: 'Try again', onclick: refresh })))
       }
     } finally {
       running = false

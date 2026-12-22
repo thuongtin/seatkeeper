@@ -1,10 +1,11 @@
-import { act, removeAccount, rename, replaceToken, switchTo, uninstall } from './actions.mjs'
+import { act, uninstall } from './actions.mjs'
 import { request } from './bridge.mjs'
 import { historyChart } from './chart.mjs'
+import { cta } from './cta.mjs'
 import { h } from './dom.mjs'
 import { live } from './live.mjs'
 import { jack } from './meters.mjs'
-import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinGroups, readButton, readingLine, stateSentence, switchButton, wrongOf } from './parts.mjs'
+import { accountOf, accountTools, addButton, banners, emptyState, fixCard, loginButton, MAIN_WINDOWS, meters, missingNote, pinGroups, readButton, readingLine, stateSentence, switchButton, wrongOf } from './parts.mjs'
 import { drawCords, patchBay } from './patchbay.mjs'
 import { createTabs } from './tabs.mjs'
 
@@ -24,14 +25,15 @@ function view(snapshot) {
   return [
     h('header.top', null, h('h1', null, stateSentence(snapshot)),
       h('span.quiet', null, `${sessions.length} running, `, wrong ? `${wrong} on the wrong account` : 'all where they should be'),
-      global.status !== 'login' && global.status !== 'unmanaged' && h('button', { 'data-key': 'login', onclick: (event) => switchTo(event.currentTarget, null) }, 'Use /login instead'),
+      global.status !== 'login' && global.status !== 'unmanaged' && loginButton('Use /login instead'),
       addButton(snapshot)),
     banners(snapshot),
     tabs([
-      { id: 'board', label: 'Board', alerts: wrong, content: () => h('div.desk', null,
+      { id: 'board', label: 'Board', alerts: wrong, content: () => [fixCard(snapshot), h('div.desk', null,
         h('section.bay-card', null, h('h2', null, 'Patch bay'), patchBay(snapshot, account.id, select),
-          h('p.legend.quiet', null, h('span.key.solid'), 'in use', h('span.key.dashed'), 'where it should be', h('span.key.dotted'), 'probably')),
-        detail(account, snapshot)) },
+          h('p.legend.quiet', null, h('span.key.solid'), 'in use', h('span.key.dashed'), 'where it should be', h('span.key.dotted'), 'probably'),
+          h('p.quiet', null, 'The time beside a limit is what remains until its reset.'), missingNote(accounts)),
+        detail(account, snapshot))] },
       { id: 'pins', label: 'Pins', content: () => h('div.columns', null, pinGroups(snapshot)) },
       { id: 'setup', label: 'Setup', content: () => h('div.columns', null, files(snapshot), launcher(snapshot)) }
     ])
@@ -46,13 +48,10 @@ function select(id) {
 const detail = (account, { now, global }) =>
   h('section', { class: `deck slot-${account.slot}` },
     h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)),
-      readButton(account), account.id !== global.accountId && switchButton(account, true)),
+      readButton(account), account.id !== global.accountId && switchButton(account)),
     meters(account, now),
     h('div.history', { 'data-history': account.id }),
-    h('footer', null,
-      h('button.small', { 'data-key': 'rename', onclick: () => rename(account) }, 'Rename'),
-      h('button.small', { 'data-key': 'replace', onclick: () => replaceToken(account) }, 'Replace token'),
-      h('button.small', { 'data-key': 'remove', onclick: () => removeAccount(account) }, 'Remove')))
+    h('footer', null, accountTools(account)))
 
 const files = ({ global, ...snapshot }) =>
   h('section', null, h('header', null, h('h2', null, 'Settings files')),
@@ -66,12 +65,12 @@ const files = ({ global, ...snapshot }) =>
 function launcher({ shim, ...snapshot }) {
   return h('section', null,
     h('header', null, h('h2', null, 'Launch coverage'),
-      h('button.small', { 'data-key': 'shim', onclick: (event) => shim.installed
-        ? act(event.currentTarget, 'removeShim', {}, 'Launcher removed.')
-        : act(event.currentTarget, 'installShim', {}, 'Launcher installed.') }, shim.installed ? 'Remove launcher' : 'Install launcher')),
+      shim.installed
+        ? cta({ key: 'shim', tone: 'remove', icon: 'remove', label: 'Remove launcher', onclick: (event) => act(event.currentTarget, 'removeShim', {}, 'Launcher removed.', { busy: 'Removing', done: 'Removed' }) })
+        : cta({ key: 'shim', tone: 'primary', icon: 'install', label: 'Install launcher', onclick: (event) => act(event.currentTarget, 'installShim', {}, 'Launcher installed.', { busy: 'Installing', done: 'Installed' }) })),
     h('p.quiet', null, 'Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sessions need the launcher.'),
     shim.installed && h('p.quiet', null, 'Set it as the Claude command in Orca\'s Settings under Agents. Clear that setting before removing it.', h('code', null, shim.path)),
-    h('button.link', { 'data-key': 'uninstall', onclick: () => uninstall({ shim, ...snapshot }) }, 'Restore settings and remove all data'))
+    cta({ key: 'uninstall', tone: 'remove', icon: 'remove', label: 'Restore settings and remove all data', class: 'start', onclick: () => uninstall({ shim, ...snapshot }) }))
 }
 
 async function after(snapshot) {

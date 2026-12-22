@@ -193,16 +193,6 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return { restarted: true }
   }
 
-  async function restartSessions({ sessions }) {
-    const result = { restarted: 0, waiting: 0 }
-    for (const { pid, startedAt } of sessions) {
-      const { restarted, gone } = await restartSession({ pid, startedAt })
-      if (restarted) result.restarted++
-      else if (!gone) result.waiting++
-    }
-    return result
-  }
-
   async function restartWaiting() {
     for (const key of [...waiting]) {
       const [pid, startedAt] = key.split(' ').map(Number)
@@ -620,7 +610,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
 
   return {
     snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
-    measureAccount, historyOf, avatarOf, restartSession, restartSessions, restartWaiting, autoMeasure, pinLaunch, installShim, removeShim, uninstall
+    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, removeShim, uninstall
   }
 }
 

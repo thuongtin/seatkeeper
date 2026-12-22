@@ -1,12 +1,14 @@
 import { request } from './bridge.mjs'
+import { cta, reset, track } from './cta.mjs'
 import { h } from './dom.mjs'
+import { icon } from './icons.mjs'
 
 const toast = () => document.querySelector('#toast')
 let hide = 0
 
 function say(text, bad = false) {
   const node = toast()
-  node.textContent = text
+  node.replaceChildren(icon(bad ? 'alert' : 'done'), h('span', null, text))
   node.className = bad ? 'show bad' : 'show'
   clearTimeout(hide)
   hide = setTimeout(() => (node.className = ''), bad ? 8000 : 4000)
@@ -14,41 +16,39 @@ function say(text, bad = false) {
 
 const messageOf = (error) => error?.message ?? 'Something went wrong.'
 
-/** Runs one change from a button: the button waits, and the outcome is announced. */
-export async function act(button, name, input, done) {
-  button.disabled = true
-  button.setAttribute('aria-busy', 'true')
+/** Runs one change from a button: the button shows how it goes, and the outcome is announced. */
+export async function act(button, name, input, done, labels = {}) {
+  return perform(button, labels, () => request(name, input), done)
+}
+
+async function perform(button, { busy = 'Working', done: short = 'Done' }, job, done) {
   try {
-    const result = await request(name, input)
+    const result = await track(button.dataset.key, { busy, done: short }, job)
     say(typeof done === 'function' ? done(result) : done)
+    return true
   } catch (error) {
     say(messageOf(error), true)
-  } finally {
-    button.disabled = false
-    button.removeAttribute('aria-busy')
+    return false
   }
 }
 
 /** A dialog with a form. Errors stay in it, next to what the person typed. */
-function dialog({ title, body, submit, danger = false, run, done }) {
+function dialog({ title, body, submit, symbol, busy = 'Saving', danger = false, run, done }) {
   const error = h('p.error', { role: 'alert' })
-  const confirm = h('button', { class: danger ? 'danger' : 'primary', type: 'submit' }, submit)
-  const cancel = h('button', { type: 'button', onclick: () => box.close() }, 'Cancel')
+  reset('submit')
+  const confirm = cta({ key: 'submit', tone: danger ? 'danger' : 'primary', icon: symbol, label: submit, type: 'submit' })
+  const cancel = cta({ key: 'cancel', label: 'Cancel', onclick: () => box.close() })
   const form = h('form', {
     onsubmit: async (event) => {
       event.preventDefault()
       error.textContent = ''
-      confirm.disabled = true
-      confirm.setAttribute('aria-busy', 'true')
+      if (confirm.dataset.phase === 'busy') return
       try {
-        const result = await run(Object.fromEntries(new FormData(form)))
+        const result = await track('submit', { busy, done: 'Done' }, () => run(Object.fromEntries(new FormData(form))))
         box.close()
         say(typeof done === 'function' ? done(result) : done)
       } catch (cause) {
         error.textContent = messageOf(cause)
-      } finally {
-        confirm.disabled = false
-        confirm.removeAttribute('aria-busy')
       }
     }
   }, h('h2', null, title), body, error, h('div.buttons', null, cancel, confirm))
@@ -70,7 +70,7 @@ export function addAccount(snapshot) {
   const adoptable = snapshot.global.targets.some((target) => target.otherToken)
   dialog({
     title: 'Add account',
-    submit: 'Add account',
+    submit: 'Add account', symbol: 'add', busy: 'Checking the token',
     done: 'Account added. Nothing was switched.',
     body: [
       nameField(),
@@ -87,7 +87,7 @@ export function addAccount(snapshot) {
 function adopt() {
   dialog({
     title: 'Save the current token',
-    submit: 'Save',
+    submit: 'Save', symbol: 'key',
     done: 'Account added.',
     body: [nameField(), h('p.note', null, 'Takes the token from the Claude Code settings on this computer. It is not shown.')],
     run: ({ name }) => request('adoptCurrent', { name })
@@ -95,42 +95,68 @@ function adopt() {
 }
 
 export const rename = (account) => dialog({
-  title: `Rename ${account.name}`, submit: 'Rename', done: 'Renamed.', body: nameField(account.name),
+  title: `Rename ${account.name}`, submit: 'Rename', symbol: 'rename', done: 'Renamed.', body: nameField(account.name),
   run: ({ name }) => request('renameAccount', { id: account.id, name })
 })
 
 export const replaceToken = (account) => dialog({
-  title: `Replace the token for ${account.name}`, submit: 'Replace', done: 'Token replaced.',
+  title: `Replace the token for ${account.name}`, submit: 'Replace', symbol: 'key', busy: 'Checking the token', done: 'Token replaced.',
   body: [tokenField(), h('p.note', null, 'Pinned sessions that are running keep the old token until they restart.')],
   run: ({ token }) => request('replaceToken', { id: account.id, token })
 })
 
 export const removeAccount = (account) => dialog({
-  title: `Remove ${account.name}?`, submit: 'Remove', danger: true, done: `${account.name} removed.`,
+  title: `Remove ${account.name}?`, submit: 'Remove', symbol: 'remove', busy: 'Removing', danger: true, done: `${account.name} removed.`,
   body: h('p', null, `Its saved token, usage history${account.pins ? ` and ${account.pins} ${account.pins === 1 ? 'pin' : 'pins'}` : ''} are deleted from this computer. The token itself stays valid until it is revoked in your Claude account.`),
   run: () => request('removeAccount', { id: account.id })
 })
 
-export function switchTo(button, account) {
-  return act(button, 'switchTo', { id: account?.id ?? null }, ({ skipped }) =>
+/** The account just switched to, for a moment, so the page can show where it went. */
+let landed = null
+export const justLanded = (account) => account.id === landed
+
+export async function switchTo(button, account) {
+  landed = account?.id ?? null
+  await act(button, 'switchTo', { id: landed }, ({ skipped }) =>
     (account ? `Switched to ${account.name}. Running sessions use it from their next request.` : 'Switched to /login. Restart running sessions.') +
-    (skipped.length ? ` ${skipped.length} Orca profile without settings was skipped.` : ''))
+    (skipped.length ? ` ${skipped.length} Orca profile without settings was skipped.` : ''), { busy: 'Switching', done: 'Switched' })
+  setTimeout(() => (landed = null), 1200)
 }
 
+/** A refused token is an answer from the service, but not one to show a tick for. */
 export const measure = (button, account) =>
-  act(button, 'measureAccount', { id: account.id }, (result) => result?.message ?? `Usage of ${account.name} read.`)
+  perform(button, { busy: 'Reading', done: 'Read' }, async () => {
+    const result = await request('measureAccount', { id: account.id })
+    if (result?.message) throw new Error(result.message)
+  }, `Usage of ${account.name} read.`)
 
 export const restart = (button, session) =>
   act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt }, ({ restarted, gone }) =>
     restarted ? 'Ready. Send the chat a message to continue on the right account.'
-      : gone ? 'This session is already right, or has ended.' : 'It will restart once it is idle.')
+      : gone ? 'This session is already right, or has ended.' : 'It will restart once it is idle.', { busy: session.busy ? 'Queuing' : 'Restarting', done: session.busy ? 'Queued' : 'Ready' })
 
 export const keepRunning = (button, session) =>
-  act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt, cancel: true }, 'It will not be restarted.')
+  act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt, cancel: true }, 'It will not be restarted.', { busy: 'Canceling', done: 'Canceled' })
 
+/** One at a time, so the button can show how far it is. One failure does not stop the rest. */
 export function restartAll(button, sessions) {
-  return act(button, 'restartSessions', { sessions: sessions.map(({ pid, startedAt }) => ({ pid, startedAt })) }, ({ restarted, waiting }) =>
-    [restarted && `${restarted} ready for ${restarted === 1 ? 'its' : 'their'} next message.`, waiting && `${waiting} will restart once idle.`].filter(Boolean).join(' ') || 'Nothing left to restart.')
+  const total = sessions.length
+  const count = { restarted: 0, waiting: 0 }
+  return perform(button, { busy: 'Restarting', done: 'All set' }, async (progress) => {
+    let failed = null
+    for (const [index, { pid, startedAt }] of sessions.entries()) {
+      progress(total > 1 ? `Restarting ${index + 1} of ${total}` : 'Restarting', index / total)
+      try {
+        const { restarted, gone } = await request('restartSession', { pid, startedAt })
+        if (restarted) count.restarted++
+        else if (!gone) count.waiting++
+      } catch (error) {
+        failed = error
+      }
+    }
+    if (failed) throw new Error(`Not every session could be restarted. ${messageOf(failed)}`)
+  }, () => [count.restarted && `${count.restarted} ready for ${count.restarted === 1 ? 'its' : 'their'} next message.`,
+    count.waiting && `${count.waiting} will restart once idle.`].filter(Boolean).join(' ') || 'Nothing left to restart.')
 }
 
 export function addPin(snapshot) {
@@ -140,7 +166,7 @@ export function addPin(snapshot) {
   folder.hidden = Boolean(projects.length || bots.length)
   dialog({
     title: 'Pin an account',
-    submit: 'Pin',
+    submit: 'Pin', symbol: 'pin', busy: 'Pinning',
     done: 'Pinned. Sessions started from now on use it.',
     body: [
       field('For', h('select', { name: 'target', onchange: (event) => { folder.hidden = event.target.value !== 'folder' } },
@@ -161,7 +187,7 @@ export function addPin(snapshot) {
 
 export const uninstall = (snapshot) => dialog({
   title: 'Remove everything Seatkeeper saved?',
-  submit: 'Restore and remove',
+  submit: 'Restore and remove', symbol: 'remove', busy: 'Restoring',
   danger: true,
   done: ({ kept }) => kept.length ? 'Removed. Settings another tool changed were left as they are.' : 'Removed. You can now uninstall the plugin.',
   body: [

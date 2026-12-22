@@ -1,16 +1,47 @@
-import { act, addAccount, addPin, keepRunning, measure, restart, restartAll, switchTo } from './actions.mjs'
+import { act, addAccount, addPin, justLanded, keepRunning, measure, removeAccount, rename, replaceToken, restart, restartAll, switchTo } from './actions.mjs'
+import { cta, phaseOf } from './cta.mjs'
 import { h } from './dom.mjs'
 import { face } from './faces.mjs'
 import { fixText, forecastBasis, forecastText, percent, SESSION_PROBLEMS, sessionSource } from './format.mjs'
-import { since, until } from './live.mjs'
-import { jack, levelTag, needleMeter, reading } from './meters.mjs'
+import { icon } from './icons.mjs'
+import { since, until, untilBrief } from './live.mjs'
+import { describe, jack, ladder, levelTag, needleMeter, reading } from './meters.mjs'
 
 export const MAIN_WINDOWS = ['five_hour', 'seven_day']
 
 export const accountOf = (snapshot, id) => snapshot.accounts.find((account) => account.id === id) ?? null
 
+/** Both main windows, always. Claude may report only one, and then the other is there to say so. */
+const mainWindows = (account) => MAIN_WINDOWS.map((id) =>
+  account.windows.find((window) => window.id === id) ??
+  { id, label: id === 'five_hour' ? '5-hour' : '7-day', used: null, resetsAt: null, state: 'missing', level: null })
+
+export const missesWindow = (account) => account.windows.length > 0 && mainWindows(account).some((window) => window.state === 'missing')
+
+export const missingNote = (accounts) => accounts.some(missesWindow) &&
+  h('p.quiet', null, 'Not reported: Claude sends no such limit for that account.')
+
+/** Two lines of the same size for every account: how much is used, and how long until the reset. */
+export function limitBars(account, now) {
+  if (account.check?.status === 'invalid') return h('span.warn', null, '▲ Token refused')
+  if (!account.windows.length) return h('span.quiet', null, 'Usage not read yet')
+  return h('span.limits', null, mainWindows(account).map((window) => {
+    const known = window.used !== null
+    return h('span', { class: `limit-row ${window.state}`, title: describe(window, now) },
+      h('span', null, window.id === 'five_hour' ? '5h' : '7d'), ladder(window),
+      h('span.reading', null, known ? `${window.state === 'stale' ? '≥' : ''}${percent(window.used)}` : h('span', { 'aria-hidden': 'true' }, '-')),
+      h('span.when', null, window.state === 'missing' ? 'not reported'
+        : window.state === 'reset' ? 'has reset'
+          : window.resetsAt ? [h('span.long', null, 'resets in '), untilBrief(window.resetsAt, now)] : 'no reset time'))
+  }))
+}
+
 /** One limit window: the meter, its number, its reset and what the forecast can say. */
 export function meterCard(window, now) {
+  if (window.state === 'missing') {
+    return h('figure.meter.missing', null, h('figcaption', null, window.label), needleMeter(window, now),
+      h('div.value', null, reading(window)), h('p.forecast', null, 'Claude reports no such limit for this account.'))
+  }
   return h('figure', { class: `meter ${window.level ?? ''}` },
     h('figcaption', null, window.label, levelTag(window)),
     needleMeter(window, now),
@@ -22,11 +53,10 @@ export function meterCard(window, now) {
 }
 
 export function meters(account, now) {
-  const main = MAIN_WINDOWS.map((id) => account.windows.find((window) => window.id === id)).filter(Boolean)
   const extra = account.windows.filter((window) => !MAIN_WINDOWS.includes(window.id))
   if (!account.windows.length) return h('p.quiet.unread', null, 'Usage has not been read yet.')
   return [
-    h('div.meters', null, main.map((window) => meterCard(window, now))),
+    h('div.meters', null, mainWindows(account).map((window) => meterCard(window, now))),
     extra.length > 0 && h('ul.extra', null, extra.map((window) =>
       h('li', null, h('span', null, window.label), levelTag(window), reading(window),
         window.state !== 'reset' && window.resetsAt && h('small', null, 'resets in ', until(window.resetsAt, now)))))
@@ -43,16 +73,22 @@ export function readingLine(account, now) {
   return h('p.quiet', null, 'Read ', since(check.at, now))
 }
 
-export const readButton = (account) =>
-  h('button', {
-    'data-key': `read-${account.id}`,
-    disabled: account.measuring,
+export const readButton = (account, more = '') =>
+  cta({
+    key: `read-${account.id}`, icon: 'read', label: 'Read now', name: `Read usage of ${account.name}`, class: more,
+    busy: account.measuring && 'Reading',
     title: 'Sends one very small Haiku request. It starts the 5-hour window if none is running.',
     onclick: (event) => measure(event.currentTarget, account)
-  }, 'Read now')
+  })
 
-export const switchButton = (account, primary = false) =>
-  h('button', { class: primary ? 'primary' : '', 'data-key': `switch-${account.id}`, onclick: (event) => switchTo(event.currentTarget, account), 'aria-label': `Switch to ${account.name}` }, 'Switch')
+/** In the color of the account it plugs in. */
+export const switchButton = (account) =>
+  cta({ key: `switch-${account.id}`, tone: 'switch', class: `slot-${account.slot}`, icon: 'plug', label: 'Switch', name: `Switch to ${account.name}`, onclick: (event) => switchTo(event.currentTarget, account) })
+
+export const loginButton = (label) =>
+  cta({ key: 'login', icon: 'plug', label, name: 'Switch to the /login account', onclick: (event) => switchTo(event.currentTarget, null) })
+
+export const onBadge = (account) => h('span', { class: `on${justLanded(account) ? ' landed' : ''}` }, 'ON')
 
 /** Which credential Claude Code will use, in one sentence. */
 export function stateSentence({ global, accounts }) {
@@ -80,7 +116,7 @@ export function banners(snapshot) {
   const stronger = global.targets.filter((target) => target.stronger)
   const unreadable = global.targets.filter((target) => target.status === 'unreadable')
   const banner = (title, text, button) => h('div.banner', { role: 'status' }, h('span.sign', { 'aria-hidden': 'true' }, '▲'), h('div', null, h('strong', null, title), h('p', null, text)), button)
-  const again = desired && h('button', { 'data-key': 'again', onclick: (event) => switchTo(event.currentTarget, desired) }, `Use ${desired.name}`)
+  const again = desired && cta({ key: 'again', tone: 'fix', icon: 'plug', label: `Use ${desired.name}`, onclick: (event) => switchTo(event.currentTarget, desired) })
   return [
     global.status === 'split' && banner('Settings files disagree', 'Sessions started by Orca and in a terminal would use different accounts.', again),
     global.status === 'changed' && banner('Changed outside Seatkeeper', `Another tool edited the Claude Code settings${desired ? ` after you chose ${desired.name}` : ''}.`, again),
@@ -96,7 +132,7 @@ export function emptyState(snapshot) {
     h('div.empty-jacks', { 'aria-hidden': 'true' }, jack(null, { large: true }), jack(null, { large: true }), jack(null, { large: true })),
     h('h2', null, 'Plug in your first account'),
     h('p', null, 'Add a setup token for each Claude account you own. Nothing changes until you switch.'),
-    h('button.primary', { 'data-key': 'add', onclick: () => addAccount(snapshot) }, 'Add account'))
+    addButton(snapshot))
 }
 
 const botOf = (snapshot, id) => snapshot.bots.find((bot) => bot.id === id) ?? null
@@ -112,22 +148,46 @@ export function sessionRow(session, snapshot, extra) {
     face(session.title, botOf(snapshot, session.botId), extra ? undefined : account),
     h('div.what', null,
       h('strong', { title: session.folder }, session.title),
-      h('span.quiet', { title: sessionSource(session) }, session.busy ? h('span.working', null, 'working') : 'idle', ' · ', who, account && !session.sure ? ' (probably)' : ''),
-      session.problem && trouble(session, account, expected)))
+      h('span.quiet', { title: sessionSource(session) }, session.busy ? h('span.working', null, 'working') : 'idle', ' · ', who, account && !session.sure ? ' (probably)' : '',
+        session.problem && expected && expected !== account && [h('span', { 'aria-hidden': 'true' }, ' → '), h('span.hidden', null, ', should be '), h('strong.warn', null, expected.name)]),
+      session.problem && repair(session, snapshot)))
 }
 
-/** Why a session is on the wrong account, and the one step that puts it right. */
-function trouble(session, account, expected) {
-  const step = fixText(session)
+const sameReason = (wrong) => wrong.every((session) => session.problem === wrong[0].problem)
+
+/** What is particular to one wrong session. What they share is said once, by `fixCard`. */
+function repair(session, snapshot) {
+  const wrong = wrongOf(snapshot)
   const { kind, command } = session.fix ?? {}
-  return h('div.trouble', null,
-    expected && expected !== account && h('strong.warn', null, '▲ Should be ', expected.name),
-    h('p', null, SESSION_PROBLEMS[session.problem]),
-    step && h('p', null, step),
-    command && h('code', null, command),
-    kind === 'restart' && (session.waiting
-      ? h('button.small', { 'data-key': `restart-${session.pid}`, 'aria-label': `Do not restart ${session.title}`, onclick: (event) => keepRunning(event.currentTarget, session) }, 'Cancel restart')
-      : h('button.small', { 'data-key': `restart-${session.pid}`, 'aria-label': `${session.busy ? 'Restart when idle' : 'Restart'}: ${session.title}`, onclick: (event) => restart(event.currentTarget, session) }, session.busy ? 'Restart when idle' : 'Restart')))
+  const button = kind === 'restart' && (session.waiting
+    ? cta({ key: `restart-${session.pid}`, icon: 'stop', label: 'Cancel restart', name: `Do not restart ${session.title}`, class: 'small', onclick: (event) => keepRunning(event.currentTarget, session) })
+    : (wrong.length > 1 || phaseOf(`restart-${session.pid}`)) &&
+      cta({ key: `restart-${session.pid}`, tone: 'mend', icon: session.busy ? 'later' : 'restart', label: session.busy ? 'Restart when idle' : 'Restart', name: `${session.busy ? 'Restart when idle' : 'Restart'}: ${session.title}`, class: 'small', onclick: (event) => restart(event.currentTarget, session) }))
+  return h('div.repair', null,
+    !sameReason(wrong) && h('p.quiet', null, SESSION_PROBLEMS[session.problem]),
+    session.waiting && h('p.queued', null, icon('later'), 'Restarts once idle'),
+    command && [h('p.quiet', null, fixText(session)), h('code', null, command)],
+    button)
+}
+
+/** The one place that says what is wrong with sessions and offers to put all of them right. */
+export function fixCard(snapshot) {
+  const wrong = wrongOf(snapshot)
+  if (!wrong.length) return null
+  const chats = wrong.filter((session) => session.fix?.kind === 'restart')
+  const open = chats.filter((session) => !session.waiting)
+  const busy = open.filter((session) => session.busy).length
+  const many = open.length > 1
+  const label = `${many ? `Restart ${open.length === wrong.length ? 'all ' : ''}${open.length}` : 'Restart'}${busy && busy === open.length ? ' when idle' : ''}`
+  const calm = chats.length === wrong.length && !open.length
+  return h('section', { class: `fix-card${calm ? ' calm' : ''}`, 'aria-label': 'Sessions on the wrong account' },
+    h('div', null,
+      h('h2', null, icon(calm ? 'later' : 'alert'), calm ? `${wrong.length} waiting to restart` : `${wrong.length} ${wrong.length === 1 ? 'session' : 'sessions'} on the wrong account`),
+      sameReason(wrong) && h('p', null, SESSION_PROBLEMS[wrong[0].problem]),
+      chats.length > 0 && h('p', null, busy > 0 && busy < open.length && 'Idle chats restart now, working ones when they finish. ', 'The conversation stays. Your next message continues it on the right account.'),
+      wrong.some((session) => session.fix?.kind === 'launcher') && h('p', null, 'Install the launcher first: Manager, Setup tab.')),
+    (open.length > 0 || phaseOf('restart-all')) &&
+      cta({ key: 'restart-all', tone: 'fix', class: 'large', icon: busy && busy === open.length ? 'later' : 'restart', label, onclick: (event) => restartAll(event.currentTarget, open) }))
 }
 
 /** Sessions in three groups, those needing something first. */
@@ -136,13 +196,10 @@ export function sessionGroups(snapshot) {
   if (!sessions.length) return h('p.quiet', null, 'No Claude Code session is running.')
   const wrong = wrongOf(snapshot)
   const right = sessions.filter((session) => !session.problem)
-  const fixable = wrong.filter((session) => session.fix?.kind === 'restart' && !session.waiting)
-  const group = (title, list, button) => list.length > 0 && h('section', null,
-    h('header', null, h('h2', null, title), button || h('span.count', null, list.length)),
-    h('ul.rows', null, list.map((session) => sessionRow(session, snapshot))))
+  const rows = (list) => h('ul.rows', null, list.map((session) => sessionRow(session, snapshot)))
+  const group = (title, list) => list.length > 0 && h('section', null, h('header', null, h('h2', null, title), h('span.count', null, list.length)), rows(list))
   return [
-    group(`On the wrong account (${wrong.length})`, wrong, fixable.length > 1 &&
-      h('button.small', { 'data-key': 'restart-all', title: 'Idle chats restart now, working ones when they finish.', onclick: (event) => restartAll(event.currentTarget, fixable) }, 'Restart all')),
+    wrong.length > 0 && h('div.wrong-group', null, fixCard(snapshot), rows(wrong)),
     group('Working', right.filter((session) => session.busy)),
     group('Idle', right.filter((session) => !session.busy))
   ]
@@ -152,7 +209,8 @@ export function pinRow(pin, snapshot) {
   const account = accountOf(snapshot, pin.accountId)
   return h('li.pin', null, face(pin.label, pin.kind === 'bot' ? botOf(snapshot, pin.target) : null, account),
     h('div.what', null, h('strong', { title: pin.folder }, pin.label), h('span.quiet', { title: pin.folder }, account?.name)),
-    h('button.small', { 'data-key': `unpin-${pin.id}`, 'aria-label': `Remove the pin for ${pin.label}`, onclick: (event) => act(event.currentTarget, 'removePin', { id: pin.id }, 'Pin removed. Running sessions keep it until they restart.') }, 'Unpin'))
+    cta({ key: `unpin-${pin.id}`, tone: 'remove', icon: 'unpin', label: 'Unpin', name: `Remove the pin for ${pin.label}`, class: 'small',
+      onclick: (event) => act(event.currentTarget, 'removePin', { id: pin.id }, 'Pin removed. Running sessions keep it until they restart.', { busy: 'Unpinning', done: 'Unpinned' }) }))
 }
 
 export function pinGroups(snapshot) {
@@ -168,5 +226,15 @@ export function pinGroups(snapshot) {
   ]
 }
 
-export const pinButton = (snapshot) => h('button.small', { 'data-key': 'pin', onclick: () => addPin(snapshot) }, 'Add pin')
-export const addButton = (snapshot) => h('button.small', { 'data-key': 'add', onclick: () => addAccount(snapshot) }, 'Add account')
+export const pinButton = (snapshot) => cta({ key: 'pin', tone: 'primary', icon: 'pin', label: 'Add pin', onclick: () => addPin(snapshot) })
+export const addButton = (snapshot) => cta({ key: 'add', tone: 'primary', icon: 'add', label: 'Add account', onclick: () => addAccount(snapshot) })
+
+/** Rename, replace the token, remove. A refused token makes replacing it the thing to do. */
+export const accountTools = (account) => {
+  const refused = account.check?.status === 'invalid'
+  return [
+    cta({ key: `rename-${account.id}`, icon: 'rename', label: 'Rename', name: `Rename ${account.name}`, class: 'small bare', onclick: () => rename(account) }),
+    cta({ key: `replace-${account.id}`, tone: refused ? 'fix' : 'plain', icon: 'key', label: 'New token', name: `Replace the token for ${account.name}`, class: refused ? 'small' : 'small bare', onclick: () => replaceToken(account) }),
+    cta({ key: `remove-${account.id}`, tone: 'remove', icon: 'remove', label: 'Remove', name: `Remove ${account.name}`, class: 'small bare', onclick: () => removeAccount(account) })
+  ]
+}

@@ -30,7 +30,9 @@ export function render(root, ...children) {
   const scroll = document.scrollingElement?.scrollTop
   root.replaceChildren(...children.flat(Infinity).filter(Boolean))
   if (key && root.contains(document.activeElement) === false) {
-    root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
+    // A button that is gone, such as one that did its job, hands focus to the tab it was in.
+    const next = root.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? root.querySelector('[role=tab][aria-selected=true]')
+    next?.focus({ preventScroll: true })
   }
   if (scroll !== undefined) document.scrollingElement.scrollTop = scroll
 }

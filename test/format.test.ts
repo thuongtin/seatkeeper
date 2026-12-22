@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { clock, duration, forecastText, percent } from '../ui/format.mjs'
+import { brief, clock, duration, forecastText, percent } from '../ui/format.mjs'
 
 const MINUTE = 60_000
 const now = new Date(2026, 5, 10, 12, 0).getTime()
@@ -14,6 +14,12 @@ test('countdowns round down', () => {
   assert.equal(duration(119 * MINUTE + 59_000), '1 h 59 min')
   assert.equal(duration(59_000), 'under 1 min')
   assert.equal(duration((3 * 24 + 5) * 60 * MINUTE), '3 d 5 h')
+})
+
+test('short countdowns say the same as long ones', () => {
+  assert.equal(brief(3 * 60 * MINUTE + 12 * MINUTE), '3h 12m')
+  assert.equal(brief((2 * 24 + 4) * 60 * MINUTE), '2d 4h')
+  assert.equal(brief(30_000), '<1m')
 })
 
 test('a time on another day names the day', () => {

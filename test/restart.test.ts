@@ -55,7 +55,7 @@ test('an idle chat on the wrong account is explained and restarted on request on
 test('a working chat is never ended: it waits until it has been quiet', async () => {
   const app = await setup()
   save({ status: 'busy' })
-  assert.deepEqual(await app.restartSessions({ sessions: [id] }), { restarted: 0, waiting: 1 })
+  assert.deepEqual(await app.restartSession(id), { restarted: false })
   assert.equal((await row(app)).waiting, true)
   await app.restartWaiting()
   save({ status: 'idle', statusUpdatedAt: Date.now() })

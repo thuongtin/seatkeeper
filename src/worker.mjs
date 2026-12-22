@@ -11,7 +11,7 @@ const FIRST_TICK = 5_000
 const READS = ['snapshot', 'historyOf', 'avatarOf']
 const CHANGES = [
   'addAccount', 'adoptCurrent', 'replaceToken', 'renameAccount', 'removeAccount', 'switchTo',
-  'setPin', 'removePin', 'measureAccount', 'restartSession', 'restartSessions', 'installShim', 'removeShim', 'uninstall'
+  'setPin', 'removePin', 'measureAccount', 'restartSession', 'installShim', 'removeShim', 'uninstall'
 ]
 
 let stop = () => {}

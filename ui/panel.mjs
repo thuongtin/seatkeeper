@@ -1,8 +1,10 @@
-import { removeAccount, rename, replaceToken, switchTo } from './actions.mjs'
+import { justLanded } from './actions.mjs'
+import { cta } from './cta.mjs'
 import { h } from './dom.mjs'
+import { icon } from './icons.mjs'
 import { live } from './live.mjs'
-import { jack, ladder, reading } from './meters.mjs'
-import { accountOf, addButton, banners, emptyState, MAIN_WINDOWS, meters, pinGroups, readButton, readingLine, sessionGroups, stateSentence, switchButton, wrongOf } from './parts.mjs'
+import { jack } from './meters.mjs'
+import { accountOf, accountTools, addButton, banners, emptyState, limitBars, loginButton, meters, missingNote, onBadge, pinGroups, readButton, readingLine, sessionGroups, stateSentence, switchButton, wrongOf } from './parts.mjs'
 import { createTabs } from './tabs.mjs'
 
 const tabs = createTabs('Seatkeeper', () => page.draw())
@@ -22,37 +24,41 @@ function view(snapshot) {
 function usage(snapshot, notices) {
   const { accounts, now, global } = snapshot
   const active = accountOf(snapshot, global.accountId)
-  const wrong = wrongOf(snapshot).length
+  const wrong = wrongOf(snapshot)
   const others = accounts.filter((account) => account !== active)
   return [
     notices,
+    wrong.length > 0 && fixLink(wrong),
     active ? deck(active, now) : h('section.deck.off', null, h('header', null, jack(null, { large: true }), h('h1', null, stateSentence(snapshot))),
       h('p.quiet', null, 'Usage is only known for saved accounts.')),
-    wrong > 0 && h('button.link.warn', { 'data-key': 'see-wrong', onclick: () => tabs.show('sessions') }, `▲ ${wrong} ${wrong === 1 ? 'session is' : 'sessions are'} on the wrong account`),
     others.length > 0 && h('section', null, h('header', null, h('h2', null, 'Other accounts')),
-      h('ul.rows', null, others.map((account) => usageRow(account, now))))
+      h('ul.rows', null, others.map((account) => usageRow(account, now))), missingNote(others))
   ]
 }
 
+/** Leads to the Sessions tab. Quieter once every restart is already waiting. */
+const fixLink = (wrong) => {
+  const calm = wrong.every((session) => session.waiting)
+  return cta({
+    key: 'see-wrong', tone: calm ? 'mend' : 'fix', class: 'large wide', icon: calm ? 'later' : 'alert',
+    label: [h('span', null, calm ? `${wrong.length} waiting to restart` : `${wrong.length} on the wrong account`), h('span.next', null, calm ? 'See' : 'Fix', icon('go'))],
+    onclick: () => tabs.show('sessions')
+  })
+}
+
 const deck = (account, now) =>
-  h('section', { class: `deck slot-${account.slot}` },
+  h('section', { class: `deck slot-${account.slot}${justLanded(account) ? ' landed' : ''}` },
     h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)), readButton(account)),
     meters(account, now))
 
 const usageRow = (account, now) =>
-  h('li.account', null, jack(account, { plugged: account.sessions > 0 }),
-    h('div.what', null, h('strong', null, account.name),
-      account.check?.status === 'invalid' ? h('span.warn', null, '▲ Token refused') :
-        account.windows.length === 0 ? h('span.quiet', null, 'Usage not read yet') :
-          h('div.ladders', null, account.windows.filter((window) => MAIN_WINDOWS.includes(window.id)).map((window) => [
-            h('span.quiet', null, window.id === 'five_hour' ? '5h' : '7d'), ladder(window, now), reading(window)]))),
-    switchButton(account))
+  h('li.account', null, jack(account, { plugged: account.sessions > 0 }), h('strong.name', null, account.name), limitBars(account, now), switchButton(account))
 
 function manage(snapshot) {
   const { accounts, global, now } = snapshot
   return [
     h('section', null, h('header', null, h('h2', null, stateSentence(snapshot)), addButton(snapshot)),
-      h('ul.rows', null, accounts.map((account) => accountRow(account, now)), loginRow(global))),
+      h('ul.rows', null, accounts.map((account) => accountRow(account, now)), loginRow(global)), missingNote(accounts)),
     h('p.quiet', null, 'For history and the patch bay, create a Seatkeeper Manager file from Orca\'s New File menu.')
   ]
 }
@@ -61,18 +67,14 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const accountRow = (account, now) =>
   h('li.account.tall', null, jack(account, { plugged: account.sessions > 0, large: true }),
-    h('div.what', null, h('strong', null, account.name),
-      h('span.quiet', null, `${count(account.sessions, 'session')} · ${count(account.pins, 'pin')}`), readingLine(account, now)),
-    account.active ? h('span.on', null, 'ON') : switchButton(account),
-    h('div.tools', null,
-      readButton(account),
-      h('button', { 'data-key': `rename-${account.id}`, 'aria-label': `Rename ${account.name}`, onclick: () => rename(account) }, 'Rename'),
-      h('button', { 'data-key': `replace-${account.id}`, 'aria-label': `Replace the token for ${account.name}`, onclick: () => replaceToken(account) }, 'Replace token'),
-      h('button', { 'data-key': `remove-${account.id}`, 'aria-label': `Remove ${account.name}`, onclick: () => removeAccount(account) }, 'Remove')))
+    h('div.name', null, h('strong', null, account.name), h('span.quiet', null, `${count(account.sessions, 'session')} · ${count(account.pins, 'pin')}`)),
+    limitBars(account, now),
+    account.active ? onBadge(account) : switchButton(account),
+    h('div.foot', null, readingLine(account, now), h('div.tools', null, readButton(account, 'small bare'), accountTools(account))))
 
 const loginRow = (global) =>
   global.status !== 'login' && global.status !== 'unmanaged' &&
-  h('li.account', null, jack(null, { large: true }), h('div.what', null, h('strong', null, '/login'), h('span.quiet', null, 'The account Claude Code is signed in to')),
-    h('button', { 'data-key': 'login', 'aria-label': 'Switch to the /login account', onclick: (event) => switchTo(event.currentTarget, null) }, 'Switch'))
+  h('li.account.tall', null, jack(null, { large: true }),
+    h('div.name', null, h('strong', null, '/login'), h('span.quiet', null, 'The account Claude Code is signed in to')), loginButton('Switch'))
 
 const page = live(document.querySelector('#app'), view)

@@ -23,7 +23,7 @@ function random(seed) {
 }
 
 /** Readings every 15 minutes while "working"; `pace` is the share of each limit used per hour. */
-function readings({ seed, fiveReset, weekReset, pace, weekPace, weekStart, last = 0, extra }) {
+function readings({ seed, fiveReset, weekReset, pace, weekPace, weekStart, last = 0, extra, weekOnly }) {
   const next = random(seed)
   const list = []
   let five = 0
@@ -45,7 +45,7 @@ function readings({ seed, fiveReset, weekReset, pace, weekPace, weekStart, last 
     list.push({
       at,
       windows: [
-        { id: 'five_hour', used: round(five), resetsAt: end, limited: false },
+        ...(weekOnly ? [] : [{ id: 'five_hour', used: round(five), resetsAt: end, limited: false }]),
         { id: 'seven_day', used: round(week), resetsAt: now + weekReset, limited: false },
         ...(extra ? [{ id: extra, used: round(week * 0.6), resetsAt: now + weekReset, limited: false }] : [])
       ]
@@ -57,7 +57,9 @@ function readings({ seed, fiveReset, weekReset, pace, weekPace, weekStart, last 
 const history = {
   studio: readings({ seed: 11, fiveReset: 1.7 * HOUR, weekReset: 2.1 * DAY, pace: 0.21, weekPace: 0.0085, weekStart: 0.06, last: 4 * MINUTE, extra: 'seven_day_opus' }),
   client: readings({ seed: 5, fiveReset: 3.2 * HOUR, weekReset: 1.4 * DAY, pace: 0.1, weekPace: 0.013, weekStart: 0.12, last: 9 * MINUTE }),
-  lab: readings({ seed: 23, fiveReset: 0.8 * HOUR, weekReset: 4.3 * DAY, pace: 0.05, weekPace: 0.003, weekStart: 0.02, last: 2.4 * HOUR })
+  lab: readings({ seed: 23, fiveReset: 0.8 * HOUR, weekReset: 4.3 * DAY, pace: 0.05, weekPace: 0.003, weekStart: 0.02, last: 2.4 * HOUR }),
+  // Claude reports no 5-hour limit for some accounts.
+  archive: readings({ seed: 31, fiveReset: 2 * HOUR, weekReset: 5.6 * DAY, pace: 0.05, weekPace: 0.004, weekStart: 0.03, last: 6 * MINUTE, weekOnly: true })
 }
 const account = (id, name, slot, active, sessions, pins) => ({
   id, name, slot, active, sessions, pins, windows: describeWindows(history[id], now),
@@ -70,7 +72,7 @@ const session = (pid, title, folder, accountId, more) => ({
 })
 const snapshot = {
   now,
-  accounts: [account('studio', 'Studio', 0, true, 4, 0), account('client', 'Client work', 1, false, 2, 3), account('lab', 'Lab', 2, false, 0, 2)],
+  accounts: [account('studio', 'Studio', 0, true, 4, 0), account('client', 'Client work', 1, false, 2, 3), account('lab', 'Lab', 2, false, 0, 2), account('archive', 'Archive', 3, false, 0, 0)],
   global: {
     status: 'account', accountId: 'studio', desiredId: 'studio',
     targets: [

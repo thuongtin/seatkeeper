@@ -17,6 +17,7 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `src/core/sessions.mjs` | Running sessions and the account of each |
 | `src/core/measure.mjs`, `usage.mjs`, `forecast.mjs` | Readings, their state, and the forecast |
 | `src/core/avatars.mjs` | Pictures of bots |
+| `ui/cta.mjs`, `ui/icons.mjs` | Every button: its look, and its working, done and failed states, which outlive a redraw |
 | `ui/` | Panel and manager. They receive fingerprints and numbers, never tokens |
 
 **Switching** writes `env.CLAUDE_CODE_OAUTH_TOKEN` in `~/.claude/settings.json` and in every `claude-profiles/*/home/settings.json` of Orca. All files are parsed before the first write, and a failed write puts back the earlier ones. Other settings are kept.
@@ -26,6 +27,17 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 **Restarting a chat** sends SIGTERM to the Claude Code process of one Orca chat. Orca keeps the conversation and starts a new process at the next message, through the launcher, which applies the pin. Before the signal the session must still be on the wrong account, have the same process id and start time, have been idle for 20 seconds, and have no shell command running. Otherwise it waits and is checked again every minute. Orca has no plugin call for this. Tried on Orca 1.4.317 with one real idle chat, by sending the signal by hand: it continued on the pinned account and remembered its earlier turn. A message sent in the instant between the last check and the signal could be cut off.
 
 **Bot pictures** are read from `avatar.png` in the bot's own folder in `~/.orca/bots`, only when shown. The panel shrinks each one and keeps it in memory. Nothing is copied to disk. Without a picture, the first letter is shown.
+
+**Buttons** are coloured by meaning. Text contrast is at least 4.5:1 in every state, light and dark.
+
+| Look | Meaning |
+| --- | --- |
+| Filled amber | Puts right what is wrong. At most one on a screen |
+| Amber tint | The same for one session |
+| Black or white | Main step when nothing is wrong |
+| The account's colour | Switches to that account |
+| Red text, filled red | Removes something; the filled one is the last step, in a dialog |
+| Grey | Everything else |
 
 **Starting the plugin changes nothing on disk.** Files change only after an action in the panel.
 
@@ -37,6 +49,7 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `≥ 20%` | The same, read more than 60 minutes ago | Usage only grows inside a window, so an old reading is a lower bound |
 | No value after a reset | The reset time has passed with no newer reading | The new window has not been read, so no number is shown |
 | Reset countdown | `resetsAt` of the same event, minus this computer's clock | To the second at the source, shown to the minute. A wrong system clock shifts it |
+| "Not reported" | The reading holds no such limit | Shown as an empty bar without a number. It does not mean 0% |
 | High, Near limit | 75% and 90% of the latest reading | Fixed thresholds of this plugin, not of Anthropic |
 | Account of a session | The process's start arguments, then the settings file it follows | Certain for pins and `settings.json`. "Probably" if a custom `--settings` file changed after launch. "Unknown" for `/login` or a shell variable: other processes' environments are not read |
 | Running sessions | `sessions/<pid>.json`, checked against the process list by start time | A reused process id is not counted |
@@ -106,6 +119,10 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 ### Lessons from 0.2.0
 
 - Five sessions were reported on the wrong account after the first real import. All five reports were right: they had started before the pins existed. Two corrected themselves when they ended or were started again.
+
+### Lessons from 0.2.1
+
+- Three of the four real accounts showed no 5-hour limit. One raw reading of one of them contained only `seven_day`, and every stored reading of the other two has the same gap, so nothing was lost on the way. The reset times had been in the data from the start; the account rows did not show them.
 
 ## Publishing
 

@@ -2,7 +2,10 @@
   --good: #0aac23;
   --warning: #fbb315;
   --critical: #dc3c3d;
-  --warn-text: #96400f;
+  --warn-text: #8a3a0c;
+  --good-text: #0a6419;
+  --danger: #c42b2c;
+  --danger-text: #b3231f;
   --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600;
   --s4: #ee7fac; --s5: #008a17; --s6: #6a4ce2; --s7: #ec4647;
   --line: color-mix(in srgb, var(--orca-foreground) 14%, transparent);
@@ -11,7 +14,9 @@
   color-scheme: light;
 }
 :root.dark {
-  --warn-text: #ffb37d;
+  --warn-text: #ffc06b;
+  --good-text: #6bdc7c;
+  --danger-text: #ff938e;
   --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05;
   --s4: #e24d8b; --s5: #0aac23; --s6: #9887ef; --s7: #eb6263;
   color-scheme: dark;
@@ -28,7 +33,7 @@ h1 { font-size: 16px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhe
 h2 { font-size: 12px; font-weight: 600; color: var(--quiet) }
 small { font-size: 11px }
 section > header { display: flex; align-items: center; gap: 8px; min-height: 26px }
-section > header > :is(h2, div) { flex: 1; min-width: 0 }
+section > header > :is(h2, div, p) { flex: 1; min-width: 0 }
 section { display: grid; gap: 8px; align-content: start; min-width: 0 }
 .quiet { color: var(--quiet); font-size: 12px }
 .warn { color: var(--warn-text); font-size: 12px }
@@ -36,18 +41,71 @@ section { display: grid; gap: 8px; align-content: start; min-width: 0 }
 code { display: block; font: 11px var(--orca-font-mono); overflow-wrap: anywhere; user-select: all; margin-top: 4px }
 
 button, input, select { font: inherit; color: inherit }
-button { padding: 4px 10px; border: 1px solid var(--line); border-radius: calc(var(--orca-radius, 8px) * .75); background: var(--orca-background); white-space: nowrap; cursor: pointer; transition: background .12s }
-button:hover { background: var(--orca-accent); color: var(--orca-accent-foreground) }
-button:active { translate: 0 1px }
-button:disabled { opacity: .55; cursor: default }
-button.small { padding: 2px 8px; font-size: 12px }
-button.primary { background: var(--orca-primary); border-color: transparent; color: var(--orca-primary-foreground); font-weight: 550 }
-button.primary:hover { background: color-mix(in srgb, var(--orca-primary) 88%, var(--orca-background)) }
-button.danger { background: var(--orca-destructive); border-color: transparent; color: #fff }
-button.link { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; justify-self: start; font-size: 12px; color: inherit; white-space: normal; text-align: start }
-button.link.warn { color: var(--warn-text) }
-:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 2px }
-[aria-busy=true] { cursor: progress }
+button { border: 1px solid var(--line); border-radius: calc(var(--orca-radius, 8px) * .75); background: var(--orca-background); cursor: pointer; transition: background .12s }
+button.link { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; font-size: 12px; text-align: start }
+
+/*
+ * Buttons. Color says what one is for: amber repairs, black or white adds, an account's color plugs
+ * that account in, red takes away, gray is everything else. Only one amber button is filled per view.
+ */
+.cta { --face: var(--well); --edge: var(--line); --ink: var(--orca-foreground); --lift: var(--orca-foreground);
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 30px; padding: 4px 11px 4px 9px; overflow: hidden;
+  border-color: var(--edge); background: var(--face); color: var(--ink); font-weight: 550; line-height: 1.25; white-space: nowrap;
+  transition: background .14s, border-color .14s, box-shadow .14s, scale .1s }
+.cta:hover { background: color-mix(in srgb, var(--lift) 9%, var(--face)); border-color: color-mix(in srgb, var(--lift) 34%, var(--edge)) }
+.cta:active { scale: .965; box-shadow: inset 0 2px 5px rgb(0 0 0 / .22) }
+.cta.small { min-height: 26px; padding: 2px 9px 2px 7px; gap: 5px; font-size: 12px }
+.cta.large { min-height: 40px; padding: 8px 16px; gap: 8px; font-size: 14px; font-weight: 650 }
+.cta.start { justify-self: start }
+.cta.bare { --face: transparent; --edge: transparent; --ink: var(--quiet); padding: 2px 5px; gap: 4px }
+.cta.bare:hover { --ink: var(--orca-foreground) }
+.cta.primary { --face: var(--orca-primary); --edge: transparent; --ink: var(--orca-primary-foreground); --lift: var(--orca-background) }
+.cta.primary:hover { background: color-mix(in srgb, var(--lift) 16%, var(--face)) }
+.cta.switch { --lift: var(--c, var(--orca-foreground)); --face: color-mix(in srgb, var(--lift) 15%, var(--orca-background)); --edge: color-mix(in srgb, var(--lift) 60%, transparent) }
+.cta.switch:hover { background: color-mix(in srgb, var(--lift) 32%, var(--orca-background)); border-color: var(--lift) }
+.cta.switch .icon { color: color-mix(in srgb, var(--lift) 72%, var(--orca-foreground)) }
+.cta.remove { --lift: var(--danger-text) }
+.cta.remove, .cta.remove.bare:hover { --ink: var(--danger-text) }
+.cta.danger { --face: var(--danger); --edge: transparent; --ink: #fff; --lift: #000 }
+.cta.mend { --lift: var(--warning); --face: color-mix(in srgb, var(--warning) 14%, var(--orca-background)); --edge: color-mix(in srgb, var(--warning) 62%, transparent); --ink: var(--warn-text) }
+.cta.mend:hover { background: color-mix(in srgb, var(--warning) 28%, var(--orca-background)) }
+.cta.fix { --face: var(--warning); --edge: color-mix(in srgb, var(--warning) 74%, #6b3500); --ink: #231500; --lift: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .16), 0 4px 14px color-mix(in srgb, var(--warning) 34%, transparent) }
+.cta.fix:hover { background: color-mix(in srgb, #fff 24%, var(--face)); box-shadow: 0 2px 4px rgb(0 0 0 / .18), 0 6px 20px color-mix(in srgb, var(--warning) 50%, transparent) }
+.cta.fix:active { background: color-mix(in srgb, #7a3f00 16%, var(--face)); box-shadow: inset 0 2px 6px rgb(60 30 0 / .4) }
+.cta.wide { width: 100%; padding-inline: 12px }
+.cta.wide > span { display: flex; flex: 1; justify-content: space-between; align-items: center; gap: 8px; min-width: 0 }
+.next { display: inline-flex; align-items: center; gap: 5px }
+
+.icon { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: rotate .25s cubic-bezier(.2, 1.4, .4, 1), translate .2s cubic-bezier(.2, 1.4, .4, 1) }
+.small .icon { width: 13px; height: 13px }
+.large .icon { width: 18px; height: 18px }
+.cta:hover .icon-restart { rotate: 70deg }
+.cta:hover .icon-add { rotate: 90deg }
+.cta:hover :is(.icon-plug, .icon-install) { translate: 0 1.5px }
+.cta:hover :is(.icon-rename, .icon-key, .icon-read) { rotate: -12deg }
+.cta:hover :is(.icon-pin, .icon-unpin, .icon-remove) { translate: 0 -1.5px }
+.cta:hover .icon-go { translate: 3px 0 }
+
+/* What a pressed button is doing */
+.cta[aria-disabled] { cursor: default }
+.cta[data-phase=busy] { cursor: progress }
+.icon-busy { animation: turn .8s linear infinite }
+.cta[data-phase=done] { --face: color-mix(in srgb, var(--good) 15%, var(--orca-background)); --edge: var(--good); --ink: var(--good-text); --lift: var(--good); background: var(--face); box-shadow: none; animation: pop .32s cubic-bezier(.2, 1.5, .4, 1) }
+.cta[data-phase=done] .icon { color: inherit; stroke-width: 2.2; stroke-dasharray: 16; animation: draw .3s ease-out }
+.cta[data-phase=failed] { --face: color-mix(in srgb, var(--danger) 13%, var(--orca-background)); --edge: var(--danger-text); --ink: var(--danger-text); --lift: var(--danger-text); background: var(--face); box-shadow: none; animation: refuse .3s }
+.cta[data-phase=failed] .icon { color: inherit }
+.progress { position: absolute; inset: auto 0 0; height: 4px; background: color-mix(in srgb, currentColor 20%, transparent) }
+.progress::before { content: ''; position: absolute; inset: 0; background: currentColor; transform-origin: left; transform: scaleX(max(.04, var(--part))); transition: transform .3s }
+:dir(rtl) .progress::before { transform-origin: right }
+.landed { animation: land .7s ease-out }
+@keyframes turn { to { rotate: 360deg } }
+@keyframes pop { from { scale: .94 } }
+@keyframes draw { from { stroke-dashoffset: 16 } }
+@keyframes refuse { 25% { translate: -3px 0 } 50% { translate: 3px 0 } 75% { translate: -2px 0 } }
+@keyframes land { from { box-shadow: 0 0 0 3px var(--c, var(--good)) } to { box-shadow: 0 0 0 12px transparent } }
+
+:focus-visible { outline: 2px solid var(--orca-foreground); outline-offset: 2px }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
 /* Sockets */
 .jack { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--c); background: var(--orca-background); font: 700 11px/1 var(--orca-font-sans) }
@@ -59,7 +117,6 @@ button.link.warn { color: var(--warn-text) }
 .tabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 2px; margin: -12px -12px 0; padding: 6px 8px 0; background: var(--orca-background); border-bottom: 1px solid var(--line) }
 .tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 32px; padding: 4px 6px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; border-radius: 6px 6px 0 0; background: none; color: var(--quiet); font-size: 12.5px; font-weight: 550 }
 .tab:hover { background: var(--well); color: var(--orca-foreground) }
-.tab:active { translate: none }
 .tab[aria-selected=true] { border-color: var(--orca-foreground); color: var(--orca-foreground) }
 .tab:focus-visible { outline-offset: -2px }
 .badge { min-width: 17px; padding: 2px 5px; border-radius: 9px; background: var(--critical); color: #fff; font: 700 10.5px/13px var(--orca-font-sans); text-align: center; font-variant-numeric: tabular-nums }
@@ -83,6 +140,7 @@ button.link.warn { color: var(--warn-text) }
 .value { font: 600 26px/1.1 var(--orca-font-mono); letter-spacing: -.03em; font-variant-numeric: tabular-nums }
 .value .least { display: block; font: 500 11px/1.2 var(--orca-font-sans); letter-spacing: 0; color: var(--quiet) }
 .value .none { font-size: 18px; color: var(--quiet) }
+.missing .needle-meter { opacity: .4 }
 .resets { font-size: 12px; font-variant-numeric: tabular-nums }
 .forecast { font-size: 11.5px; line-height: 1.35; color: var(--quiet); text-wrap: balance; margin-top: 4px }
 .forecast:is(.runs-out, .may-run-out, .exhausted) { color: var(--orca-foreground); font-weight: 550 }
@@ -114,22 +172,52 @@ button.link.warn { color: var(--warn-text) }
 .what { display: grid; flex: 1; min-width: 0; text-align: start }
 .what > strong { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .reading { font-family: var(--orca-font-mono); font-variant-numeric: tabular-nums }
-.ladders { display: grid; grid-template-columns: auto minmax(40px, 1fr) minmax(4ch, auto); align-items: center; gap: 2px 8px; font-size: 11px }
-.ladders .reading { text-align: end }
-.ladders .least { display: none }
-.ladders .stale + .reading::before { content: '≥' }
+/* Every limit row has the same columns, so bars line up and are equally long in all accounts. */
+.limits { display: grid; gap: 3px; min-width: 0; font-size: 11.5px; line-height: 16px; font-variant-numeric: tabular-nums }
+.limit-row { display: grid; grid-template-columns: 17px minmax(30px, 1fr) 34px var(--when, 98px); align-items: center; gap: 7px; color: var(--quiet); white-space: nowrap }
+.limit-row > .reading { color: var(--orca-foreground); text-align: end }
+.limit-row time { color: var(--orca-foreground) }
+.limit-row.missing .lamp { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-foreground) 17%, transparent) }
+.rows > .account { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0 }
+.account > .jack { justify-self: center }
+.account > .name { min-width: 0; overflow-wrap: anywhere; font-weight: 550 }
+.account > div.name { display: grid; font-weight: 400 }
+.account > .name strong { font-weight: 550 }
+.account > :is(.cta, .on) { justify-self: end }
+.account > :is(.limits, .warn, .quiet) { grid-column: 2 / -1; grid-row: 2 }
+.account > .foot { grid-column: 1 / -1; display: grid; gap: 4px; min-width: 0 }
+.foot > p { margin-inline-start: 44px; overflow-wrap: anywhere }
+.foot > .tools { justify-content: space-between }
+.foot > .tools > .cta { padding-inline: 3px }
+@media (min-width: 480px) {
+  .rows > .account { grid-template-columns: 34px minmax(0, 1fr) 92px; column-gap: 12px }
+  .account > .jack { grid-row: 1 / 3 }
+  .account > :is(.limits, .warn, .quiet) { grid-column: 2 }
+  .account > :is(.cta, .on) { grid-column: 3; grid-row: 1 / 3 }
+  .account > .cta { width: 100% }
+  .account > .foot { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px }
+  .foot > p { margin: 0 }
+}
 .ladder { display: grid; grid-template-columns: repeat(20, 1fr); gap: 1px; height: 8px }
 .lamp { border-radius: 1px; background: linear-gradient(90deg, var(--k) var(--lit), color-mix(in srgb, var(--orca-foreground) 13%, transparent) var(--lit)) }
 .lamp.good { --k: var(--good) } .lamp.warning { --k: var(--warning) } .lamp.critical { --k: var(--critical) }
 .ladder.stale .lamp { opacity: .6 }
-.session.wrong, .account.tall { align-items: flex-start }
+.session.wrong { align-items: flex-start }
 .working { color: var(--orca-foreground); font-weight: 550 }
-.trouble { display: grid; justify-items: start; gap: 4px; margin-top: 4px; padding: 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning) 11%, var(--orca-background)); font-size: 12px }
-.trouble code { margin: 0 }
-.account.tall { flex-wrap: wrap; row-gap: 4px }
-.tools { display: flex; flex-wrap: wrap; gap: 2px 14px; flex-basis: 100%; padding-inline-start: 44px }
-.tools button { padding: 2px 0; border: 0; background: none; color: var(--quiet); font-size: 12px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px }
-.tools button:hover { color: var(--orca-foreground); text-decoration-color: currentColor }
+.wrong-group { display: grid; gap: 6px }
+.fix-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px; border: 1px solid color-mix(in srgb, var(--warning) 62%, transparent); border-radius: var(--orca-radius); background: color-mix(in srgb, var(--warning) 11%, var(--orca-background)) }
+.fix-card > div { display: grid; gap: 3px; flex: 1 1 260px; min-width: 0; font-size: 12px }
+.fix-card h2 { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 650; color: var(--warn-text) }
+.fix-card > .cta { flex: 1 1 240px }
+.fix-card.calm { background: none }
+.manager .fix-card > .cta { flex: 0 0 auto }
+.repair { display: grid; justify-items: start; gap: 5px }
+.repair > .cta { margin-top: 3px }
+.repair code { margin: 0 }
+.queued { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--warn-text) }
+.queued .icon { width: 13px; height: 13px; animation: wait 1.8s ease-in-out infinite }
+@keyframes wait { 50% { opacity: .4 } }
+.tools { display: flex; flex-wrap: wrap; margin-inline: -4px }
 
 .banner { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid color-mix(in srgb, var(--warning) 70%, transparent); border-radius: var(--orca-radius); background: color-mix(in srgb, var(--warning) 12%, var(--orca-background)) }
 .banner > div { flex: 1; min-width: 0 }
@@ -145,10 +233,9 @@ button.link.warn { color: var(--warn-text) }
 .top { display: flex; align-items: center; gap: 12px }
 .top h1 { font-size: 20px }
 .top .quiet { flex: 1 }
-.top button { padding: 4px 10px; font-size: 13px }
-.desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 16px; align-items: stretch }
+.desk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch }
 .bay-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--orca-radius); grid-template-rows: auto 1fr auto }
-.bay { position: relative; display: grid; grid-template-columns: minmax(150px, 5fr) minmax(48px, 2fr) minmax(0, 6fr) }
+.bay { position: relative; display: grid; grid-template-columns: minmax(236px, 6fr) minmax(40px, 2fr) minmax(0, 6fr) }
 .bay > ul { align-content: space-evenly }
 .bay > .rows { grid-column: 3 }
 .bay > .none { grid-column: 3 }
@@ -156,7 +243,12 @@ button.link.warn { color: var(--warn-text) }
 .sockets .jack, .lines .jack { display: grid }
 .socket { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 8px 8px 10px; background: var(--well); border-color: transparent; border-radius: calc(var(--orca-radius) * .75) }
 .socket.selected { border-color: var(--orca-foreground); background: var(--orca-card) }
-.socket .quiet { font-family: var(--orca-font-mono); font-size: 11px; white-space: normal }
+.socket .what { gap: 2px }
+.socket .limits { --when: 66px; gap: 0; font-size: 11px }
+.socket .limit-row { gap: 5px; grid-template-columns: 15px minmax(24px, 1fr) 31px var(--when) }
+.socket .what > strong { display: flex; align-items: center; gap: 7px }
+.socket .title { overflow: hidden; text-overflow: ellipsis }
+.socket .long { display: none }
 .on { font: 700 10px/1 var(--orca-font-mono); padding: 3px 5px; border-radius: 3px; background: var(--orca-foreground); color: var(--orca-background) }
 .cords { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1 }
 .cords path { fill: none; stroke-linecap: round }
@@ -213,8 +305,10 @@ dialog h2 { font-size: 15px; color: inherit }
 .buttons { display: flex; justify-content: flex-end; gap: 8px }
 .error { color: var(--warn-text) }
 .error:empty { display: none }
-#toast { position: fixed; inset: auto 12px 12px; margin: auto; width: fit-content; max-width: 420px; padding: 8px 12px; border-radius: 8px; background: var(--orca-foreground); color: var(--orca-background); opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5 }
-#toast.show { opacity: 1 }
-#toast.bad::before { content: '▲ ' }
+#toast { position: fixed; inset: auto 12px 12px; display: flex; gap: 8px; margin: auto; width: fit-content; max-width: 420px; padding: 9px 13px; border: 1px solid var(--good); border-radius: 8px; background: color-mix(in srgb, var(--good) 14%, var(--orca-background)); color: var(--orca-foreground); box-shadow: 0 6px 24px rgb(0 0 0 / .22); opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity .15s, translate .2s; z-index: 5 }
+#toast.show { opacity: 1; translate: none }
+#toast .icon { margin-top: 2px; color: var(--good-text) }
+#toast.bad { border-color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, var(--orca-background)) }
+#toast.bad .icon { color: var(--danger-text) }
 
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important } }
