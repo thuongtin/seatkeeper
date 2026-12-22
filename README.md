@@ -1,0 +1,73 @@
+# Seatkeeper
+
+An Orca plugin that works with Claude Code, for people with more than one Claude account. See the real limits of each account, switch with one click, pin an account to a bot or a project, and see which account every running session is on.
+
+![The panel in light and dark](assets/screenshots/panel.png)
+
+![The manager](assets/screenshots/manager-light.png)
+
+> **Early release.** It has not been tried with a real token yet, only with invented ones against a stand-in for Claude Code. See [Known limits](#known-limits) and [Before you use it](#before-you-use-it) first.
+
+## What it does
+
+- **Switch.** New Claude Code sessions use the chosen account, in your terminal and in Orca's Claude profiles. Running sessions that follow `settings.json` move over at their next request.
+- **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored.
+- **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with a countdown to each reset.
+- **Forecast.** Whether a limit may run out before its reset, as a range based on your own readings. With too few readings it says so instead of guessing.
+- **Check.** Each running session shows the account it uses. A session on the wrong one is marked, with the reason.
+
+## Requirements
+
+macOS, Orca 1.4.300 or later, and Claude Code. Linux should work but has not been tried. Windows is not supported. Local sessions only: SSH hosts are not covered.
+
+## Start
+
+1. Run `claude setup-token` in a terminal and sign in to the account you want to add.
+2. Open the Seatkeeper panel, choose **Add account** and paste the token.
+3. For the patch bay and the history charts, create a **Seatkeeper Manager** file from Orca's New File menu.
+
+Setup tokens last one year. Sessions that use one have no Remote Control and no claude.ai connectors. Choose `/login` in the panel to go back to your normal sign-in.
+
+Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sessions need the launcher: install it from the manager, then set its path as the Claude command in Orca's settings.
+
+## Cost of a reading
+
+A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window.
+
+## Where tokens are kept
+
+| Place | When | Protection |
+| --- | --- | --- |
+| Orca's encrypted secrets | Always, if the computer has a key store | Encrypted with the system key store |
+| `~/.config/seatkeeper/vault` | Only if it has none | Readable by your user only (0600) |
+| Claude Code's `settings.json` files | For the account in use | Plain text, 0600. This is how Claude Code reads it |
+| `~/.config/seatkeeper/pins` and `merged` | For pinned accounts | Plain text, 0600 |
+
+Tokens are never sent to the panel or written to the log. Anyone who can read your files as your user, including programs you run, can read the plain text ones. The plugin makes no network requests of its own and has no tracking.
+
+## Remove
+
+Before uninstalling, open the manager and choose **Restore settings and remove all data**. It puts back the token each settings file held before the first switch, and deletes everything the plugin saved. A file another tool has changed since is left alone. If you use the launcher, clear the Claude command in Orca's settings first.
+
+## Known limits
+
+- **No real token yet.** Adding, switching, pinning, reading usage and removal were tested with invented tokens only.
+- **Linux and the launcher** have not been tried in real use.
+- **Usage figures rely on an undocumented event** in Claude Code's output (`rate_limit_event`). A Claude Code update can change or remove it, and readings would then fail.
+- **The forecast has only been checked on simulated data.** There its 80% range held in 82 to 85% of cases. It has not been compared with real accounts.
+
+## Before you use it
+
+Seatkeeper is an independent project. It is not made by, affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.
+
+Anthropic's [legal terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) say developers may not "collect, store, or intermediate Claude.ai credentials or session tokens". Seatkeeper stores setup tokens on your own computer and runs only the unmodified Claude Code, but the terms do not say clearly whether that is allowed. Using it may put your accounts at risk. Read the terms and decide for yourself.
+
+## Development
+
+```sh
+orca plugin validate .
+orca plugin test .
+node scripts/demo.mjs /tmp/seatkeeper-demo light   # a copy with invented data, for screenshots
+```
+
+How each number is produced is in [docs/DESIGN.md](docs/DESIGN.md). MIT licence.

@@ -1,0 +1,108 @@
+# Design
+
+## Scope
+
+Several Claude accounts on one computer: add, remove, switch, pin, measure, forecast, attribute sessions, and leave no trace after removal. Out of scope: SSH hosts, Windows, automatic switching when a limit is reached.
+
+## Parts
+
+| Part | Job |
+| --- | --- |
+| `src/worker.mjs` | Connects Orca (panel requests, launch hook, commands, status bar) to the core |
+| `src/core/app.mjs` | All operations and the snapshot the panels draw |
+| `src/core/vault.mjs` | Tokens at rest |
+| `src/core/settings-files.mjs` | Reads and changes Claude Code's `settings.json` files |
+| `src/core/route.mjs`, `launch-command.mjs` | Which pin a launch falls under, and how it is applied |
+| `src/shim/` | Optional launcher for sessions Orca's hook does not cover |
+| `src/core/sessions.mjs` | Running sessions and the account of each |
+| `src/core/measure.mjs`, `usage.mjs`, `forecast.mjs` | Readings, their state, and the forecast |
+| `ui/` | Panel and manager. They receive fingerprints and numbers, never tokens |
+
+**Switching** writes `env.CLAUDE_CODE_OAUTH_TOKEN` in `~/.claude/settings.json` and in every `claude-profiles/*/home/settings.json` of Orca. All files are parsed before the first write, and a failed write puts back the earlier ones. Other settings are kept.
+
+**Pinning** adds `--settings <private file>` to the launch. Claude Code keeps only the last `--settings`, so an existing one is merged into the private file. A launch command that needs a real shell to understand is left alone, and the session is then reported as off its pin. Order: bot, then the deepest pinned folder, then the same Git repository.
+
+**Starting the plugin changes nothing on disk.** Files change only after an action in the panel.
+
+## Every number
+
+| Shown | Source | Accuracy and missing data |
+| --- | --- | --- |
+| Usage % | `rate_limit_event` in the output of one `claude -p` request made with that account's token | The service's own number, in steps of about 1%. Correct at the time of the reading. That event is not documented by Anthropic, so it can change |
+| `≥ 20%` | The same, read more than 60 minutes ago | Usage only grows inside a window, so an old reading is a lower bound |
+| No value after a reset | The reset time has passed with no newer reading | The new window has not been read, so no number is shown |
+| Reset countdown | `resetsAt` of the same event, minus this computer's clock | To the second at the source, shown to the minute. A wrong system clock shifts it |
+| High, Near limit | 75% and 90% of the latest reading | Fixed thresholds of this plugin, not of Anthropic |
+| Account of a session | The process's start arguments, then the settings file it follows | Certain for pins and `settings.json`. "Probably" if a custom `--settings` file changed after launch. "Unknown" for `/login` or a shell variable: other processes' environments are not read |
+| Running sessions | `sessions/<pid>.json`, checked against the process list by start time | A reused process id is not counted |
+| Forecast | The account's own readings in the current window | See below |
+
+Limits other than 5-hour and 7-day appear only when the service reports them.
+
+## Forecast
+
+Needed before anything is shown:
+
+| Window | Readings (steps between them) | Time covered | Newest reading | History used |
+| --- | --- | --- | --- | --- |
+| 5-hour | 5 (4) | 30 min | under 30 min old | last 2.5 h |
+| Others | 9 (8) | 24 h | under 6 h old | last 72 h |
+
+Usage between readings is treated as a random walk with drift. For readings `u_i` at `t_i` covering time `S`, with `n` steps:
+
+- rate `r = (u_last - u_first) / S`
+- burst variance `v = sum((du_i - r dt_i)^2 / dt_i) / (n - 1)`
+- after time `t`, expected growth is `r t`, with range `± k sqrt(v (t + t^2 / S)) + 0.01 t / S`
+
+The `t^2 / S` term is the uncertainty of the rate itself, `k` is the two-sided 80% Student t value for `n - 1` degrees of freedom, and the last term covers the 1% rounding. The earliest and latest run-out times are where the upper and lower curves reach 100%. If the lower curve does not get there before the reset, the text is "may run out"; if the upper one does not either, "lasts".
+
+If a number falls inside a window by more than 1.5 points, the service has corrected it, and the forecast starts again from there.
+
+### Checked by simulation
+
+Target 80%. Simulated accounts, not real ones:
+
+| Quantity | Inside the range | Cases |
+| --- | --- | --- |
+| Usage at the reset, steady use | 85.2% | 2957 |
+| Usage at the reset, bursts | 81.7% | 2497 |
+| Run-out time | 82.7% | 1999 |
+
+The first two leave out runs whose upper range reached 100%; the third leaves out cases already at 95% or more.
+
+The forecast assumes the near future resembles the recent past. It knows nothing about nights, weekends or work about to start, so a 7-day range is less dependable than these figures suggest. It has not been compared with real accounts yet.
+
+## Facts measured on Claude Code 2.1.356
+
+Against a local stand-in server, with a separate home folder and invented tokens:
+
+- `env.CLAUDE_CODE_OAUTH_TOKEN` in `settings.json` wins over the process environment, and `--settings` wins over both.
+- A running session picks up a new token in `settings.json` at its next request. It does not pick up changes in a `--settings` file, and removing the token does not make it forget it.
+- An invalid token gives 401. A reached limit gives 429 and still reports the windows.
+- An API key, `ANTHROPIC_AUTH_TOKEN`, `apiKeyHelper` or a cloud provider wins over a setup token ([order](https://code.claude.com/docs/en/authentication)). The panel warns when one is set.
+
+## Tested, and not
+
+Automated tests use throwaway home folders and invented tokens. The real worker and panel were also run together in Orca with a stand-in `claude` and a separate home: add, refuse a bad token, switch, pin, remove everything. Settings returned to their first content and no token appeared in the log. A settings file that was readable by others before the first switch stays at 0600 after removal.
+
+Not tested: a real token, the launcher as Orca's Claude command, Linux, and Orca without a key store outside unit tests.
+
+`orca plugin shot --theme` has no effect while Orca's window is visible. The screenshots come from `scripts/demo.mjs`, which uses invented data and sets Orca's default light or dark colours itself.
+
+Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), not strings. Run `orca plugin validate .` after each manifest edit.
+
+## Publishing
+
+Checked 2026-12-23. Sources: [add a plugin](https://orca.dev/plugins/add/), [listing policy](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-listing-policy.md), and `orca skills get orca-plugin-authoring`.
+
+There is no form and no review queue. Orca's catalogue finds a public GitHub repository that has:
+
+1. `orca-plugin.json` at its root and a licence.
+2. The topic `orca-plugin`.
+3. A version tag such as `v0.1.0`. A version cannot be changed once seen.
+
+It is usually listed within an hour if validation and safety checks pass, labelled "Community · unreviewed" and "Full access". Status: `orca.dev/plugins/<owner>/<repo>`. Refused: forks, archived repositories, executables, archives, symlinks, reserved names, obfuscated code, tracking, and posing as a brand.
+
+Images: icon square PNG from 128 px, up to 256 KB; cover 1600x1000, up to 1 MB; up to 6 screenshots from 1280x800, up to 1.5 MB each.
+
+**Known risk.** Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says developers may not "collect, store, or intermediate Claude.ai credentials or session tokens". This plugin stores setup tokens on the user's own computer and only runs the unmodified Claude Code. Whether that is allowed is not clear from the text. The README tells users so before they start.

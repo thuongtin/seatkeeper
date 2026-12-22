@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 2,
+  "pluginApi": 1,
+  "execution": "trusted-worker",
+  "id": "seatkeeper",
+  "name": "Seatkeeper",
+  "version": "0.1.0",
+  "description": "Works with Claude Code: switch between several Claude accounts, pin one to a bot or project, read real usage limits, and see which account every running session is on.",
+  "author": { "name": "Thuong Tin Ho" },
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Two usage meters beside a patch bay whose coloured cords join Claude accounts to running sessions"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/panel.png",
+      "alt": "The Seatkeeper panel in light and dark: two usage meters, the account list and running sessions",
+      "caption": "The side panel, light and dark"
+    },
+    {
+      "path": "assets/screenshots/manager-light.png",
+      "alt": "The Seatkeeper manager in light: accounts, a patch bay joining them to sessions, and a usage history chart",
+      "caption": "Accounts, the patch bay and measured usage history",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshots/manager-dark.png",
+      "alt": "The Seatkeeper manager in dark: accounts, a patch bay joining them to sessions, and a usage history chart",
+      "caption": "The same board in dark",
+      "theme": "dark"
+    }
+  ],
+  "engines": { "orca": ">=1.4.300" },
+  "main": "src/worker.mjs",
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "secrets:own" }, { "kind": "settings:own" }],
+  "contributes": {
+    "panels": [
+      {
+        "id": "seatkeeper",
+        "title": "Seatkeeper",
+        "icon": { "path": "M5 4v5M5 9a2 2 0 1 0 0 4a2 2 0 1 0 0-4M5 13c0 8 14 8 14-2M19 11a2 2 0 1 0 0-4a2 2 0 1 0 0 4M19 7V4M12 4v3" },
+        "entry": "ui/panel.html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "manager",
+        "title": "Seatkeeper",
+        "extensions": [".seatkeeper"],
+        "entry": "ui/manager.html",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [{ "id": "manager", "title": "Seatkeeper Manager", "extension": ".seatkeeper", "template": "ui/manager.seatkeeper" }],
+    "commands": [
+      { "id": "seatkeeper.status", "title": "Seatkeeper: Show Current Account" },
+      { "id": "seatkeeper.measure", "title": "Seatkeeper: Read Usage of Current Account" }
+    ],
+    "hooks": [{ "event": "agent.launch.before" }],
+    "statusBarItems": [
+      { "id": "usage", "text": "Seatkeeper", "icon": "gauge", "command": "seatkeeper.status", "tooltip": "Claude account and usage" }
+    ],
+    "settings": [
+      {
+        "key": "refreshMinutes",
+        "title": "Read usage automatically",
+        "description": "Reads an account with one very small Haiku request, only while a session on it is active. Idle accounts are never read, because a request would start their 5-hour window.",
+        "type": "integer",
+        "default": 15,
+        "enum": [0, 5, 15, 30, 60],
+        "enumLabels": ["Never", "Every 5 minutes", "Every 15 minutes", "Every 30 minutes", "Every hour"]
+      }
+    ]
+  }
+}
