@@ -85,7 +85,9 @@ Against a local stand-in server, with a separate home folder and invented tokens
 
 Automated tests use throwaway home folders and invented tokens. The real worker and panel were also run together in Orca with a stand-in `claude` and a separate home: add, refuse a bad token, switch, pin, remove everything. Settings returned to their first content and no token appeared in the log. A settings file that was readable by others before the first switch stays at 0600 after removal.
 
-Not tested: a real token, the launcher as Orca's Claude command, Linux, and Orca without a key store outside unit tests.
+Tried on one Mac with four real accounts (0.1.1): import, usage readings (same percentages and reset times as another tool showed), bot, project and worktree pins, and the launcher linked from a folder on `PATH`. The account of each new session was confirmed by the reset time the service returned.
+
+Not tried with real accounts: changing the shared account to a different one, replacing a token, removing an account, and removing the plugin. Not tried at all: the launcher set as Orca's Claude command, Linux, and Orca without a key store outside unit tests.
 
 `orca plugin shot --theme` has no effect while Orca's window is visible. The screenshots come from `scripts/demo.mjs`, which uses invented data and sets Orca's default light or dark colours itself.
 

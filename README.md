@@ -6,7 +6,7 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 
 ![The manager](assets/screenshots/manager-light.png)
 
-> **Early release.** It has not been tried with a real token yet, only with invented ones against a stand-in for Claude Code. See [Known limits](#known-limits) and [Before you use it](#before-you-use-it) first.
+> **Early release.** So far it has been tried with real accounts on one Mac only, and not every action. See [Known limits](#known-limits) and [Before you use it](#before-you-use-it) first.
 
 ## What it does
 
@@ -49,7 +49,7 @@ Create the file with `umask 077` so it is never readable by others, and turn the
 
 ## Cost of a reading
 
-A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window.
+A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. In one check, a reading used about 4,700 tokens in total. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window.
 
 ## Where tokens are kept
 
@@ -68,8 +68,9 @@ Before uninstalling, open the manager and choose **Restore settings and remove a
 
 ## Known limits
 
-- **No real token yet.** Adding, switching, pinning, reading usage and removal were tested with invented tokens only.
-- **Linux and the launcher** have not been tried in real use.
+- **Tried with real accounts on one Mac only.** With four accounts: importing, reading usage, the shared account, pins on bots, projects and worktrees, and the launcher from Orca chats, Orca terminals and a plain terminal.
+- **Not yet tried with real accounts:** changing the shared account to a different one, replacing a token, removing an account, and removing the plugin. These were tested with invented tokens only.
+- **Linux** has not been tried.
 - **Usage figures rely on an undocumented event** in Claude Code's output (`rate_limit_event`). A Claude Code update can change or remove it, and readings would then fail.
 - **The forecast has only been checked on simulated data.** There its 80% range held in 82 to 85% of cases. It has not been compared with real accounts.
 
