@@ -57,7 +57,7 @@ export function botOf({ cwd, args = [] }, bots) {
 }
 
 /**
- * Bot pins win over project pins. Among projects the deepest folder containing the session wins,
+ * The pin that names this session itself. Bot pins win over project pins. Among projects the deepest folder containing the session wins,
  * then a pin on the same repository, which is what covers worktrees stored elsewhere.
  */
 export function findPin(pins, { cwd, args = [] }, bots = []) {
@@ -76,6 +76,16 @@ export function findPin(pins, { cwd, args = [] }, bots = []) {
   if (!repo) return null
   return projects.find((pin) => repositoryId(pin.target) === repo && isRepositoryRoot(pin.target)) ?? null
 }
+
+/**
+ * Whether the bot that made the workspace could decide: only when no pin names this session itself.
+ * A chat known to belong to a bot goes by that bot alone, wherever it works.
+ */
+export const mayInherit = (pins, session, bots = []) =>
+  Boolean(session.cwd) && pins.some((pin) => pin.kind === 'bot') && !botOf(session, bots) && !findPin(pins, session, bots)
+
+/** The pin a worker takes from the bot that made its workspace. */
+export const inheritedPin = (pins, botId) => (botId && pins.find((pin) => pin.kind === 'bot' && pin.target === botId)) || null
 
 const isRepositoryRoot = (dir) => fs.existsSync(path.join(dir, '.git'))
 

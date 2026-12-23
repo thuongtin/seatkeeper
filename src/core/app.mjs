@@ -5,8 +5,9 @@ import { findAvatar, readAvatar } from './avatars.mjs'
 import { isAlive, listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
 import { findClaude, measure } from './measure.mjs'
+import { findOrca, listOwners, ownerOf } from './owner.mjs'
 import { openQueue, sessionKey } from './queue.mjs'
-import { botOf, findPin, settingsFor } from './route.mjs'
+import { botOf, findPin, inheritedPin, isInside, mayInherit, settingsFor } from './route.mjs'
 import { attribute, findSessions, hasRunningCommand, listProcesses } from './sessions.mjs'
 import { findTargets, inspectSettings, TOKEN_KEY, writeTokens } from './settings-files.mjs'
 import { fingerprint, parseToken, redact } from './token.mjs'
@@ -21,6 +22,8 @@ const MAX_NAME = 40
 const QUIET = 20_000
 /** How long a process may take to close after it was told to. */
 const EXIT_TIME = 30_000
+/** How long a list of who made which workspace is used before Orca is asked again. */
+const OWNERS_AGE = 10_000
 /** Waits after failed readings: 5, 10, 20 ... minutes, at most 2 hours. */
 const backoff = (failures) => Math.min(120, 5 * 2 ** (failures - 1)) * MINUTE
 
@@ -38,7 +41,7 @@ const originalKey = (file) => `original.${crypto.createHash('sha256').update(fil
  *   end?: (pid: number) => void, meter?: typeof measure, log?: (text: string) => void
  * }} options
  */
-export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, platform = process.platform, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
+export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, platform = process.platform, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, orca = paths.sandbox ? null : findOrca(env, runtime), log = () => {} }) {
   /** Windows has no exec and other quoting rules, so neither the launcher nor the launch hook can pin there. */
   const windows = platform === 'win32'
   const pinning = !windows
@@ -47,6 +50,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   const queue = openQueue(paths)
   /** When each process was told to end, so one that is still closing is not told twice. */
   const ended = new Map()
+  let owners = { rows: [], at: -Infinity, sure: false }
 
   const load = async () => ({ ...emptyState(), ...(await readJson(paths.state)) })
 
@@ -133,6 +137,21 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return local ? rows[0].path : null
   }
 
+  /**
+   * The bot that made the workspace holding `cwd`. `sure` is false when Orca could not be asked and
+   * nothing is remembered: then nobody may conclude that the session has no pin.
+   */
+  async function readOwner(cwd) {
+    if (now() - owners.at >= OWNERS_AGE) {
+      const found = await listOwners(orca)
+      const rows = found && await Promise.all(found.map(async ({ dir, botId }) => ({ dir: await fs.realpath(dir).catch(() => dir), botId })))
+      owners = { rows: rows ?? owners.rows, at: now(), sure: rows !== null }
+    }
+    const here = await fs.realpath(cwd).catch(() => cwd)
+    const [row] = owners.rows.filter(({ dir }) => isInside(here, dir)).sort((a, b) => b.dir.length - a.dir.length)
+    return { botId: row?.botId ?? null, sure: owners.sure || Boolean(row?.botId) }
+  }
+
   async function readSessions(state, targets) {
     const launcher = (await readText(paths.shim)) !== null
     const bots = await listBots()
@@ -142,13 +161,17 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     const rows = []
     for (const session of await findSessions(targets, processes)) {
       const args = session.args.split(' ')
-      const pin = findPin(routes, { cwd: session.cwd, args }, bots)
+      const direct = findPin(routes, { cwd: session.cwd, args }, bots)
+      const owner = pinning && mayInherit(routes, { cwd: session.cwd, args }, bots) ? await readOwner(session.cwd) : null
+      const pin = direct ?? inheritedPin(routes, owner?.botId)
+      const ownerUnknown = owner?.sure === false
       const uses = await attribute(session, paths, { clearedAt: state.clearedAt })
       const pinned = pin && state.pins.find((item) => item.kind === pin.kind && item.target === pin.target)
       const settings = await inspectSettings(session.target.file)
       const expectedFp = pin?.fp ?? settings.fp
       const accountId = byFp.get(uses.fp) ?? null
-      const problem = problemOf(uses, pin, expectedFp, pinned?.setAt > session.startedAt)
+      // Without an answer from Orca a worker on its bot's account would look like one on a removed pin.
+      const problem = ownerUnknown ? null : problemOf(uses, pin, expectedFp, pinned?.setAt > session.startedAt, !direct)
       rows.push({
         pid: session.pid,
         title: session.name ?? (session.cwd ? path.basename(session.cwd) : `Process ${session.pid}`),
@@ -163,6 +186,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
         stronger: uses.stronger ?? null,
         otherToken: Boolean(uses.fp) && !accountId,
         pinId: pinned?.id ?? null,
+        pinnedBy: pinned ? (direct ? pin.kind : 'owner') : null,
+        ownerUnknown,
         expectedId: byFp.get(expectedFp) ?? null,
         problem,
         // Windows can only cut a process off, not ask it to close, so chats are not restarted there.
@@ -187,6 +212,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     }
     const targets = await findTargets(paths)
     const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
+    if (row?.ownerUnknown) throw new Error('Orca did not say which bot this session works for. Try again in a minute.')
     if (!row?.problem || justEnded(key)) {
       await queue.take(key)
       return { restarted: false, gone: true }
@@ -246,6 +272,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     const targets = await findTargets(paths)
     const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
     if (!row && (await mayStillRun(entry))) return
+    if (row?.ownerUnknown) return
     if (!row || row.sessionId !== entry.sessionId || row.fix?.kind !== 'restart') {
       if (await queue.take(key)) log('A waiting restart was dropped: its session has ended, changed, or no longer needs it.')
       return
@@ -615,11 +642,13 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     if (!cwd) return command
     const routes = routesOf(state)
     const bots = await listBots()
+    const owner = mayInherit(routes, { cwd }, bots) ? await ownerOf(orca, cwd) : null
+    const pinFor = (args) => findPin(routes, { cwd, args }, bots) ?? (mayInherit(routes, { cwd, args }, bots) ? inheritedPin(routes, owner) : null)
     const result = pinCommand(command, (settings, args) => {
-      const pin = findPin(routes, { cwd, args }, bots)
+      const pin = pinFor(args)
       return pin && settingsFor(pin, settings, { cwd, pinsDir: paths.pins, mergedDir: paths.merged })
     })
-    if (result.reason === 'complex' && findPin(routes, { cwd }, bots)) {
+    if (result.reason === 'complex' && pinFor([])) {
       log('A pinned folder was launched with a command too complex to edit safely, so its pin was not applied.')
     }
     return result.command
@@ -629,17 +658,35 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     if (!pinning) noPins()
     await privateDir(paths.root)
     await privateDir(paths.bin)
-    const files = { 'route.mjs': 'core/route.mjs', 'resolve.mjs': 'shim/resolve.mjs' }
-    for (const [name, source] of Object.entries(files)) {
-      await writeAtomic(path.join(paths.bin, name), await fs.readFile(path.join(sources, source), 'utf8'))
-    }
-    await writeAtomic(path.join(paths.bin, 'runtime'), `${runtime}\n`)
     await change(async (state) => {
       await writePrivateJson(paths.routes, { pins: routesOf(state), bots: await listBots() })
     })
-    await writeAtomic(paths.shim, await fs.readFile(path.join(sources, 'shim', 'claude.sh'), 'utf8'), 0o700)
+    await writeShim()
     return { path: paths.shim }
   }
+
+  /** Writes the launcher files that differ. Each comes after those it needs, so a launch in between works. */
+  async function writeShim() {
+    const source = (...parts) => fs.readFile(path.join(sources, ...parts), 'utf8')
+    const files = [
+      ['owner.mjs', await source('core', 'owner.mjs')],
+      ['route.mjs', await source('core', 'route.mjs')],
+      ['resolve.mjs', await source('shim', 'resolve.mjs')],
+      ['runtime', `${runtime}\n`],
+      ['claude', await source('shim', 'claude.sh'), 0o700]
+    ]
+    let changed = false
+    for (const [name, text, mode] of files) {
+      const file = path.join(paths.bin, name)
+      if ((await readText(file)) === text) continue
+      await writeAtomic(file, text, mode)
+      changed = true
+    }
+    return changed
+  }
+
+  /** The launcher is a copy, so after an update of the plugin an installed one is brought up to date. */
+  const refreshShim = async () => (await readText(paths.shim)) !== null && writeShim()
 
   const removeShim = () => fs.rm(paths.bin, { recursive: true, force: true })
 
@@ -677,7 +724,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
 
   return {
     snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
-    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, removeShim, uninstall
+    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, refreshShim, removeShim, uninstall
   }
 }
 
@@ -693,8 +740,8 @@ function parseImport(text) {
 }
 
 /** Why a session is not on the account it should be on, or null. */
-function problemOf(uses, pin, expectedFp, pinnedLater) {
-  const unpinned = pinnedLater ? 'pin-later' : 'pin-not-applied'
+function problemOf(uses, pin, expectedFp, pinnedLater, inherited) {
+  const unpinned = pinnedLater ? 'pin-later' : inherited ? 'pin-not-inherited' : 'pin-not-applied'
   if (uses.via === 'override') return 'override'
   if (uses.via === 'unknown') return uses.keepsOldToken ? 'old-token' : pin ? unpinned : null
   if (uses.fp === expectedFp) return null

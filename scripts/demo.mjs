@@ -67,7 +67,7 @@ const account = (id, name, slot, active, sessions, pins) => ({
 })
 const session = (pid, title, folder, accountId, more) => ({
   pid, title, folder, busy: false, updatedAt: now, startedAt: now - HOUR, accountId, via: 'settings', sure: true,
-  stronger: null, otherToken: false, pinId: null, expectedId: accountId, problem: null,
+  stronger: null, otherToken: false, pinId: null, pinnedBy: null, expectedId: accountId, problem: null,
   botId: null, fix: null, waiting: false, ...more
 })
 const snapshot = {
@@ -81,11 +81,12 @@ const snapshot = {
     ]
   },
   sessions: [
-    session(105, 'ranking-experiment', '~/code/ranking-experiment', 'studio', { expectedId: 'lab', pinId: 'p3', problem: 'pin-later', fix: { kind: 'restart' } }),
-    session(106, 'Changelog bot', '~/.orca/bots/changelog', 'studio', { botId: 'changelog', busy: true, expectedId: 'client', pinId: 'p4', problem: 'pin-changed', fix: { kind: 'restart' } }),
+    session(105, 'ranking-experiment', '~/code/ranking-experiment', 'studio', { expectedId: 'lab', pinId: 'p3', pinnedBy: 'project', problem: 'pin-later', fix: { kind: 'restart' } }),
+    session(106, 'Changelog bot', '~/.orca/bots/changelog', 'studio', { botId: 'changelog', busy: true, expectedId: 'client', pinId: 'p4', pinnedBy: 'bot', problem: 'pin-changed', fix: { kind: 'restart' } }),
     session(101, 'checkout-redesign', '~/code/checkout-redesign', 'studio', { busy: true }),
-    session(102, 'acme-api', '~/code/acme-api', 'client', { busy: true, via: 'pin', pinId: 'p1' }),
-    session(104, 'Release notes bot', '~/.orca/bots/release-notes', 'client', { botId: 'release-notes', via: 'pin', pinId: 'p2' }),
+    session(102, 'acme-api', '~/code/acme-api', 'client', { busy: true, via: 'pin', pinId: 'p1', pinnedBy: 'project' }),
+    session(104, 'Release notes bot', '~/.orca/bots/release-notes', 'client', { botId: 'release-notes', via: 'pin', pinId: 'p2', pinnedBy: 'bot' }),
+    session(107, 'release-page', '~/code/release-page', 'client', { via: 'pin', pinId: 'p2', pinnedBy: 'owner' }),
     session(103, 'docs-site', '~/code/docs-site', 'studio', { sure: false, via: 'file' })
   ],
   pins: [

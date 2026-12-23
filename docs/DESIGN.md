@@ -12,6 +12,7 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `src/core/app.mjs` | All operations and the snapshot the panels draw |
 | `src/core/vault.mjs` | Tokens at rest |
 | `src/core/settings-files.mjs` | Reads and changes Claude Code's `settings.json` files |
+| `src/core/owner.mjs` | Asks Orca which bot made a workspace, with a time limit |
 | `src/core/route.mjs`, `launch-command.mjs` | Which pin a launch falls under, and how it is applied |
 | `src/shim/` | Optional launcher for sessions Orca's hook does not cover |
 | `src/core/sessions.mjs` | Running sessions and the account of each |
@@ -23,7 +24,9 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 
 **Switching** writes `env.CLAUDE_CODE_OAUTH_TOKEN` in `~/.claude/settings.json` and in every `claude-profiles/*/home/settings.json` of Orca. All files are parsed before the first write, and a failed write puts back the earlier ones. Other settings are kept.
 
-**Pinning** adds `--settings <private file>` to the launch. Claude Code keeps only the last `--settings`, so an existing one is merged into the private file. A launch command that needs a real shell to understand is left alone, and the session is then reported as off its pin. Order: bot, then the deepest pinned folder, then the same Git repository.
+**Pinning** adds `--settings <private file>` to the launch. Claude Code keeps only the last `--settings`, so an existing one is merged into the private file. A launch command that needs a real shell to understand is left alone, and the session is then reported as off its pin. Order: bot, then the deepest pinned folder, then the same Git repository, then the bot that made the workspace.
+
+**A bot's workers** inherit its pin through `botOwner`, which Orca records when a bot makes a workspace. A project pin beats it because someone chose it for that place, while inheritance is only a default. The plugin API does not show `botOwner`, so the `orca` command is asked: `worktree current` at launch (0.09 s on one Mac with 199 workspaces), and only if the session has no pin of its own and some bot is pinned; `worktree ps` for the list of sessions, at most every 10 seconds. After 1.5 seconds, or on any error, the launch goes on without a pin, as before 0.4.0. When the list cannot be read, such a session is not judged and a waiting restart stays in the queue, because it would otherwise look like one on a removed pin. `orca bot work list` also names work in places the bot did not make, but takes 0.6 s per bot and does not say which process belongs to it.
 
 **Restarting a chat** sends SIGTERM to the Claude Code process of one Orca chat. Orca keeps the conversation and starts a new process at the next message, through the launcher, which applies the pin. Before the signal the session must still be on the wrong account, have the same process id and start time, have been idle for 20 seconds, and have no shell command running. Otherwise it waits and is checked again every minute. Orca has no plugin call for this. Tried on Orca 1.4.317 with one real idle chat, by sending the signal by hand: it continued on the pinned account and remembered its earlier turn. A message sent in the instant between the last check and the signal could be cut off.
 
@@ -141,6 +144,10 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 - To run the tests there, copy `app.asar.unpacked/resources/plugins/declarative` from a desktop Orca and run `node --import <folder>/orca-test-register.mjs --test "test/*.test.ts"`. The same works on Windows, where the register file must be given as a `file://` address.
 - Windows has no `exec`, no SIGTERM and other quoting rules, so pins, the launcher and chat restarts are refused there rather than half done. Modes do not exist either; the import file relies on the permissions of the user's folder.
 - A test that raced two workers for one restart passed alone and failed once on a busy computer. It now follows which worker ended the process instead of counting on timing.
+
+### Lessons from 0.4.0
+
+- The launcher is a copy in `~/.config/seatkeeper/bin`, so an update of the plugin did not reach it. The worker now compares the copy at its first check and brings it up to date.
 
 ## Publishing
 

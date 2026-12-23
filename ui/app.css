@@ -214,6 +214,8 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .repair { display: grid; justify-items: start; gap: 5px }
 .repair > .cta { margin-top: 3px }
 .repair code { margin: 0 }
+.what > .why { display: flex; align-items: center; gap: 5px; min-width: 0 }
+.why .icon { flex: none; width: 11px; height: 11px }
 .queued { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--warn-text) }
 .queued .icon { width: 13px; height: 13px; animation: wait 1.8s ease-in-out infinite }
 @keyframes wait { 50% { opacity: .4 } }

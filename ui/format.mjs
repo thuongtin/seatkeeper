@@ -86,11 +86,20 @@ export const LEVELS = {
 export const SESSION_PROBLEMS = {
   'pin-later': 'Started before the pin was set.',
   'pin-not-applied': 'Started without the pin: before it was set, or not through the launcher.',
+  'pin-not-inherited': 'Started without the pin of its bot: before workers followed it, or Orca did not answer in time.',
   'pin-changed': 'The pin changed after the start.',
   'pin-removed': 'Still uses a pin that was removed.',
   'own-settings': 'Started with its own settings file. Pin the folder to choose the account.',
   'old-token': 'Keeps the token from before the switch to /login.',
   override: 'A stronger credential is used instead. Remove it from the settings file.'
+}
+
+/** Which pin decides the account of a session, or null when it follows the switch. */
+export function pinReason(session, pins) {
+  const pin = pins.find((item) => item.id === session.pinId)
+  if (!pin) return null
+  if (session.pinnedBy === 'owner') return `Pin of ${pin.label}, the bot that made this workspace`
+  return `Pin of ${session.pinnedBy === 'bot' ? 'this bot' : `the project ${pin.label}`}`
 }
 
 /** How to restart a session that only its own terminal can restart. */

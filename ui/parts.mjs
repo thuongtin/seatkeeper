@@ -2,7 +2,7 @@ import { act, addAccount, addPin, justLanded, keepRunning, measure, removeAccoun
 import { cta, phaseOf } from './cta.mjs'
 import { h } from './dom.mjs'
 import { face } from './faces.mjs'
-import { fixText, forecastBasis, forecastText, percent, SESSION_PROBLEMS, sessionSource } from './format.mjs'
+import { fixText, forecastBasis, forecastText, percent, pinReason, SESSION_PROBLEMS, sessionSource } from './format.mjs'
 import { icon } from './icons.mjs'
 import { since, until, untilBrief } from './live.mjs'
 import { describe, jack, ladder, levelTag, needleMeter, reading } from './meters.mjs'
@@ -142,6 +142,7 @@ export const wrongOf = (snapshot) => snapshot.sessions.filter((session) => sessi
 export function sessionRow(session, snapshot, extra) {
   const account = accountOf(snapshot, session.accountId)
   const expected = accountOf(snapshot, session.expectedId)
+  const reason = pinReason(session, snapshot.pins)
   const who = account?.name ?? (session.otherToken ? 'A token not saved here' : 'Unknown account')
   return h('li', { class: `session${session.problem ? ' wrong' : ''}`, 'data-session': session.pid },
     extra,
@@ -150,6 +151,7 @@ export function sessionRow(session, snapshot, extra) {
       h('strong', { title: session.folder }, session.title),
       h('span.quiet', { title: sessionSource(session) }, session.busy ? h('span.working', null, 'working') : 'idle', ' · ', who, account && !session.sure ? ' (probably)' : '',
         session.problem && expected && expected !== account && [h('span', { 'aria-hidden': 'true' }, ' → '), h('span.hidden', null, ', should be '), h('strong.warn', null, expected.name)]),
+      reason && h('span.quiet.why', { title: reason }, icon('pin'), reason),
       session.problem && repair(session, snapshot)))
 }
 
@@ -221,7 +223,7 @@ export function pinGroups(snapshot) {
   }
   return [
     h('section', null,
-      h('header', null, h('p.quiet', null, 'A bot pin wins over a project pin, and a deeper folder over the one above it.'), pinButton(snapshot)),
+      h('header', null, h('p.quiet', null, 'A bot’s own chats use its pin first. Then the deepest pinned project decides, then the pin of the bot that made the workspace.'), pinButton(snapshot)),
       !snapshot.pins.length && h('p.quiet', null, 'Nothing is pinned. Pin a bot or project to keep it on one account.')),
     group('Bots', 'bot'), group('Projects', 'project')
   ]

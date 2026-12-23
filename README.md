@@ -11,7 +11,7 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 ## What it does
 
 - **Switch.** New Claude Code sessions use the chosen account, in your terminal and in Orca's Claude profiles. Running sessions that follow `settings.json` move over at their next request.
-- **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored.
+- **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored. Workers a pinned bot starts in a workspace it made use the bot's account too, in any project.
 - **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with the time left until each reset. Some accounts report no 5-hour limit; the panel then says "not reported".
 - **Forecast.** Whether a limit may run out before its reset, as a range based on your own readings. With too few readings it says so instead of guessing.
 - **Check.** Each running session shows its bot's picture and the account it uses. A session on the wrong one is marked, with the reason and a way to fix it.
@@ -51,6 +51,15 @@ Orca 1.4.300 or later, and Claude Code. Local sessions only: SSH hosts are not c
 Setup tokens last one year. Sessions that use one have no Remote Control and no claude.ai connectors. Choose `/login` in the panel to go back to your normal sign-in.
 
 Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sessions need the launcher: install it from the manager, then set its path as the Claude command in Orca's settings.
+
+When more than one pin could apply, the first of these decides:
+
+1. The pin of the bot, for the bot's own chats.
+2. A pinned project: the deepest pinned folder holding the session, then the same repository.
+3. The pin of the bot that made the workspace.
+4. No pin: the shared account.
+
+The Sessions tab shows which one it was. For the third, the launcher asks Orca who made the workspace, which takes about a tenth of a second. If Orca does not answer within 1.5 seconds, the session starts on the shared account, and the Sessions tab then marks it.
 
 If you already have a launcher folder early on your `PATH`, you can link to it instead: `ln -s ~/.config/seatkeeper/bin/claude <folder>/claude`.
 
@@ -105,6 +114,7 @@ Before uninstalling, open the manager and choose **Restore settings and remove a
 
 - **Tried with real accounts on a few computers only.** On one Mac, with four accounts: importing, reading usage, the shared account, pins on bots, projects and worktrees, and the launcher from Orca chats, Orca terminals and a plain terminal.
 - **Not yet tried with real accounts:** changing the shared account to a different one, replacing a token, removing an account, and removing the plugin. These were tested with invented tokens only.
+- **A bot's account follows the workspaces it made.** A worker it starts in a folder or workspace someone else made uses that place's own pin or the shared account. A chat you open yourself in a workspace a bot made uses the bot's account.
 - **On Windows** a running chat cannot be asked to close, only cut off, so Seatkeeper does not offer to restart it.
 - **Usage figures rely on an undocumented event** in Claude Code's output (`rate_limit_event`). A Claude Code update can change or remove it, and readings would then fail.
 - **The forecast has only been checked on simulated data.** There its 80% range held in 82 to 85% of cases. It has not been compared with real accounts.

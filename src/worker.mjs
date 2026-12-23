@@ -16,7 +16,10 @@ const CHANGES = [
 
 let stop = () => {}
 
-/** Starting only reads. Nothing on disk changes until the person acts in the panel or leaves an import file. */
+/**
+ * Starting only reads. Nothing on disk changes until the person acts in the panel or leaves an import
+ * file, except that a launcher they installed is kept at the version of the plugin.
+ */
 export default function activate(orca) {
   const log = (text) => orca.log(redact(text))
   let opening = null
@@ -65,11 +68,16 @@ export default function activate(orca) {
   })
 
   let busy = false
+  let shimChecked = false
   const tick = async () => {
     if (busy) return
     busy = true
     try {
       const current = await app()
+      if (!shimChecked) {
+        shimChecked = true
+        if (await current.refreshShim()) log('The launcher was brought up to date.')
+      }
       const imported = await current.importFile()
       if (imported) log(imported.ok ? 'Import finished.' : `Import failed: ${imported.error}`)
       await current.restartWaiting()
