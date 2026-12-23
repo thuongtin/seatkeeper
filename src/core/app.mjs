@@ -5,7 +5,7 @@ import { findAvatar, readAvatar } from './avatars.mjs'
 import { isAlive, listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
 import { findClaude, measure } from './measure.mjs'
-import { findOrca, listOwners, ownerOf } from './owner.mjs'
+import { findOrca, listOwners, ownerAt, ownerOf } from './owner.mjs'
 import { openQueue, sessionKey } from './queue.mjs'
 import { botOf, findPin, inheritedPin, isInside, mayInherit, settingsFor } from './route.mjs'
 import { attribute, findSessions, hasRunningCommand, listProcesses } from './sessions.mjs'
@@ -143,13 +143,11 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
    */
   async function readOwner(cwd) {
     if (now() - owners.at >= OWNERS_AGE) {
-      const found = await listOwners(orca)
-      const rows = found && await Promise.all(found.map(async ({ dir, botId }) => ({ dir: await fs.realpath(dir).catch(() => dir), botId })))
+      const rows = await listOwners(orca)
       owners = { rows: rows ?? owners.rows, at: now(), sure: rows !== null }
     }
-    const here = await fs.realpath(cwd).catch(() => cwd)
-    const [row] = owners.rows.filter(({ dir }) => isInside(here, dir)).sort((a, b) => b.dir.length - a.dir.length)
-    return { botId: row?.botId ?? null, sure: owners.sure || Boolean(row?.botId) }
+    const botId = ownerAt(owners.rows, cwd)
+    return { botId, sure: owners.sure || Boolean(botId) }
   }
 
   async function readSessions(state, targets) {
@@ -669,8 +667,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   async function writeShim() {
     const source = (...parts) => fs.readFile(path.join(sources, ...parts), 'utf8')
     const files = [
-      ['owner.mjs', await source('core', 'owner.mjs')],
       ['route.mjs', await source('core', 'route.mjs')],
+      ['owner.mjs', await source('core', 'owner.mjs')],
       ['resolve.mjs', await source('shim', 'resolve.mjs')],
       ['runtime', `${runtime}\n`],
       ['claude', await source('shim', 'claude.sh'), 0o700]

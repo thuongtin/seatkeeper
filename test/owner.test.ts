@@ -23,10 +23,10 @@ beforeEach(() => {
 })
 afterEach(() => box.remove())
 
-/** A stand-in for Orca's command that answers both questions about one workspace. */
-const answer = (botId: string | null, more = {}) => {
-  const row = { path: work, hostId: 'local', botOwner: botId && { botId, how: 'created' }, ...more }
-  script(`case "$2" in current) echo '${JSON.stringify({ ok: true, result: { worktree: row } })}';; *) echo '${JSON.stringify({ ok: true, result: { worktrees: [row] } })}';; esac`)
+/** A stand-in for Orca's command that knows one workspace, and `others`. */
+const answer = (botId: string | null, more = {}, others: object[] = []) => {
+  const row = { id: 'tree', instanceId: 'i-tree', path: work, hostId: 'local', botOwner: botId && { botId, how: 'created' }, ...more }
+  script(`echo '${JSON.stringify({ ok: true, result: { worktrees: [row, ...others] } })}'`)
 }
 const script = (body: string) => {
   box.write(orca, `#!/bin/sh\necho "$@" >> ${box.home}/asked\n${body}\n`)
@@ -50,7 +50,7 @@ describe('asking Orca', notOnWindows, () => {
   test('names the bot, and gives no answer for a remote workspace, an error, bad output or a missing command', async () => {
     answer('bot-1')
     assert.equal(await ownerOf(orca, work), 'bot-1')
-    assert.deepEqual(await listOwners(orca), [{ dir: work, botId: 'bot-1' }])
+    assert.deepEqual(await listOwners(orca), [{ dir: fs.realpathSync(work), botId: 'bot-1' }])
     answer('bot-1', { hostId: 'ssh:box' })
     assert.equal(await ownerOf(orca, work), null)
     for (const body of ['exit 1', 'echo nonsense', 'echo null', `echo '{"ok":false}'`, `echo '{"ok":true}'; exit 3`]) {
@@ -60,6 +60,24 @@ describe('asking Orca', notOnWindows, () => {
     }
     assert.equal(await ownerOf(path.join(box.home, 'none'), work), null)
     assert.equal(await ownerOf(null, work), null)
+  })
+
+  test('follows the workspace of a worker that a worker started, and nothing else, back to the bot', async () => {
+    const from = (id: string, more = {}) => ({ botOwner: null, lineage: { origin: 'orchestration', parentWorktreeId: id, parentWorktreeInstanceId: `i-${id}`, ...more } })
+    const made = (id: string, more: object) => ({ id, instanceId: `i-${id}`, path: path.join(box.home, id), hostId: 'local', ...more })
+    const top = made('top', { botOwner: { botId: 'bot-1', how: 'created' } })
+    answer(null, from('middle'), [made('middle', from('top')), top])
+    assert.equal(await ownerOf(orca, path.join(work, 'deep')), 'bot-1')
+    for (const [more, others] of [
+      [from('top', { origin: 'manual' }), [top]],
+      [from('top', { parentWorktreeInstanceId: 'an earlier one' }), [top]],
+      [from('top'), []],
+      [from('top'), [{ ...top, hostId: 'ssh:box' }]],
+      [from('middle'), [made('middle', from('tree'))]]
+    ] as [object, object[]][]) {
+      answer(null, more, others)
+      assert.equal(await ownerOf(orca, work), null)
+    }
   })
 
   test('gives up in time even when a program it started holds on', async () => {
