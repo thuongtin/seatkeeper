@@ -102,7 +102,7 @@ const snapshot = {
     { id: 'triage', name: 'Triage bot', avatar: null }
   ],
   projects: [{ name: 'acme-api', path: '/demo/acme-api', git: true }],
-  claudeFound: true, vault: 'keyring', shim: { installed: false, path: '~/.config/seatkeeper/bin/claude' }, refreshMinutes: 15
+  claudeFound: true, vault: 'keyring', shim: { installed: false, broken: false, failed: 0, reason: null, failedAt: null, path: '~/.config/seatkeeper/bin/claude' }, refreshMinutes: 15
 }
 /** Drawn here, so no real bot's picture is ever in a screenshot. */
 const robot = (back, skin, eyes) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="${back}"/><path d="M64 14v20" stroke="${skin}" stroke-width="6"/><circle cx="64" cy="14" r="8" fill="${skin}"/><rect x="24" y="34" width="80" height="62" rx="18" fill="${skin}"/><rect x="36" y="48" width="56" height="26" rx="13" fill="${eyes}"/><circle cx="52" cy="61" r="6" fill="#fff"/><circle cx="76" cy="61" r="6" fill="#fff"/><path d="M34 128v-16q0-8 8-8h44q8 0 8 8v16z" fill="${skin}"/></svg>`).toString('base64')}`

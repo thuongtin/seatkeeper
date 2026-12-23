@@ -85,13 +85,30 @@ export const LEVELS = {
 
 export const SESSION_PROBLEMS = {
   'pin-later': 'Started before the pin was set.',
-  'pin-not-applied': 'Started without the pin: before it was set, or not through the launcher.',
-  'pin-not-inherited': 'Started without the pin of its bot: before workers followed it, or Orca did not answer in time.',
+  'pin-not-applied': 'Started without its pin, and the launcher noted no reason: probably started another way, or by a version before 0.5.1.',
+  'pin-launcher-failed': 'The launcher did not work when this started, so the pin was not applied.',
+  'pin-owner-unknown': 'Orca did not say in time which bot made this workspace, and nothing was remembered about it.',
+  'pin-settings': 'Its own settings file could not be read, so the pin was not added to it.',
   'pin-changed': 'The pin changed after the start.',
   'pin-removed': 'Still uses a pin that was removed.',
   'own-settings': 'Started with its own settings file. Pin the folder to choose the account.',
   'old-token': 'Keeps the token from before the switch to /login.',
   override: 'A stronger credential is used instead. Remove it from the settings file.'
+}
+
+/** What a note of the launcher says about launches in general. */
+const LAUNCHER_FAULTS = {
+  'no-runtime': 'No program on this computer could run it.',
+  routes: 'It could not read the list of pins.',
+  'pin-file': 'It could not read the file of a pinned account.'
+}
+
+/** Why pins are not applied, in full, or null when the launcher is fine. */
+export function launcherFault({ installed, broken, failed, reason, failedAt }, now) {
+  if (!installed || (!broken && !failed)) return null
+  const count = failed ? `${failed} ${failed === 1 ? 'start' : 'starts'} went without a pin, the last at ${clock(failedAt, now)}.` : ''
+  const state = broken ? 'The launcher does not work, so pinned bots and projects start on the shared account.' : 'The launcher failed at a start, though it runs now.'
+  return [state, LAUNCHER_FAULTS[broken ? 'no-runtime' : reason], count].filter(Boolean).join(' ')
 }
 
 /** Which pin decides the account of a session, or null when it follows the switch. */

@@ -68,16 +68,13 @@ export default function activate(orca) {
   })
 
   let busy = false
-  let shimChecked = false
   const tick = async () => {
     if (busy) return
     busy = true
     try {
       const current = await app()
-      if (!shimChecked) {
-        shimChecked = true
-        if (await current.refreshShim()) log('The launcher was brought up to date.')
-      }
+      const news = await current.tendLauncher()
+      if (news) log(news)
       const imported = await current.importFile()
       if (imported) log(imported.ok ? 'Import finished.' : `Import failed: ${imported.error}`)
       await current.restartWaiting()

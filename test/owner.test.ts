@@ -3,9 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, assert, beforeEach, describe, test } from 'orca/testing'
 import { splitCommand } from '../src/core/launch-command.mjs'
-import { findOrca, listOwners, ownerOf } from '../src/core/owner.mjs'
+import { findOrca, listOwners, ownerOf, recallOwner } from '../src/core/owner.mjs'
 import { fingerprint } from '../src/core/token.mjs'
-import { pinReason } from '../ui/format.mjs'
+import { statusItem, summary } from '../src/status.mjs'
+import { launcherFault, pinReason, SESSION_PROBLEMS } from '../ui/format.mjs'
 import { fakeToken, makeApp, notOnWindows, sandbox } from './sandbox.mjs'
 
 const NOW = Date.now()
@@ -102,11 +103,13 @@ describe('asking Orca', notOnWindows, () => {
 })
 
 describe('the launcher', notOnWindows, () => {
-  const launch = (cwd: string, args: string[] = []) => {
+  let pid = 0
+  const launch = (cwd: string, args: string[] = [], env = {}) => {
     const real = path.join(box.home, 'real')
     box.write(path.join(real, 'claude'), '#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
     fs.chmodSync(path.join(real, 'claude'), 0o755)
-    const { stdout, status } = spawnSync(box.paths.shim, args, { cwd, encoding: 'utf8', timeout: 15_000, env: { PATH: `${real}:/usr/bin:/bin`, HOME: box.home, ORCA_CLI_COMMAND: orca } })
+    const { stdout, status, pid: started } = spawnSync(box.paths.shim, args, { cwd, encoding: 'utf8', timeout: 15_000, env: { PATH: `${real}:/usr/bin:/bin`, HOME: box.home, ORCA_CLI_COMMAND: orca, ...env } })
+    pid = started
     assert.equal(status, 0)
     return stdout.trim().split('\n').filter(Boolean)
   }
@@ -132,12 +135,116 @@ describe('the launcher', notOnWindows, () => {
       answer(owner)
       assert.deepEqual(launch(work, ['-p']), ['-p'])
     }
+    fs.rmSync(box.paths.owners)
     script('exit 1')
     assert.deepEqual(launch(work, ['-p']), ['-p'])
+    assert.equal(note(), 'owner-unknown\n')
     script('sleep 20 & sleep 20')
     const from = Date.now()
     assert.deepEqual(launch(work, ['-p']), ['-p'])
     assert.ok(Date.now() - from < 8000)
+  })
+
+  const note = () => fs.readFileSync(path.join(box.paths.launches, String(pid)), 'utf8')
+  /** Like the compiled program Orca runs plugins with since 1.4.321: it refuses scripts. */
+  const refusing = (name = 'orca-runtime', body = 'echo "Unknown command: $1"; exit 1') => {
+    const file = path.join(box.home, 'programs', name)
+    box.write(file, `#!/bin/sh\n${body}\n`)
+    fs.chmodSync(file, 0o755)
+    return file
+  }
+  const withNode = { env: { PATH: path.dirname(process.execPath) } }
+
+  test('a program that refuses scripts is never recorded, and one that works is', async () => {
+    answer('bot-1')
+    const bad = refusing()
+    const { app } = await setup({ runtime: bad, ...withNode })
+    await app.installShim()
+    const recorded = fs.readFileSync(box.paths.runtimes, 'utf8').trim().split('\n')
+    assert.ok(recorded.length && !recorded.includes(bad))
+    assert.deepEqual(launch(work), ['--settings', fileOf('BOT')])
+    assert.equal(fs.existsSync(box.paths.launches), false)
+  })
+
+  test('a recorded program that stopped working or hangs is passed over', async () => {
+    answer('bot-1')
+    const { app } = await setup()
+    await app.installShim()
+    const good = fs.readFileSync(box.paths.runtimes, 'utf8')
+    fs.writeFileSync(box.paths.runtimes, [refusing(), refusing('hangs', 'exec sleep 30'), '/nowhere/node', good].join('\n'))
+    const from = Date.now()
+    assert.deepEqual(launch(work, [], { SEATKEEPER_LIMIT: '1' }), ['--settings', fileOf('BOT')])
+    assert.ok(Date.now() - from < 8000)
+  })
+
+  test('when no program works Claude Code still starts, the panel says so, and the plugin puts it right', async () => {
+    answer('bot-1')
+    const { app, vault } = await setup()
+    await app.installShim()
+    fs.writeFileSync(box.paths.runtimes, `${refusing()}\n`)
+    assert.deepEqual(launch(work, ['-p', 'x']), ['-p', 'x'])
+    assert.equal(note(), 'no-runtime\n')
+    box.assertMode(path.join(box.paths.launches, String(pid)), 0o600)
+    const seen = await app.snapshot()
+    assert.deepEqual([seen.shim.broken, seen.shim.failed, seen.shim.reason], [false, 1, 'no-runtime'])
+    assert.equal(statusItem(seen).tone, 'danger')
+    assert.match(summary(seen), /does not apply pins/)
+    assert.match(launcherFault(seen.shim, Date.now())!, /1 start went without a pin/)
+
+    // As after the update of Orca that broke this: the plugin starts again with a program that refuses scripts.
+    const broken = makeApp(box, { vault, app: { orca, runtime: refusing() } }).app
+    assert.match((await broken.tendLauncher())!, /could not be put right/)
+    assert.equal(await broken.tendLauncher(), null)
+    assert.equal((await broken.snapshot()).shim.broken, true)
+    await assert.rejects(() => broken.installShim(), /Install Node.js/)
+    assert.equal(fs.existsSync(box.paths.shim), true)
+
+    const next = makeApp(box, { vault, app: { orca, runtime: refusing(), ...withNode } }).app
+    assert.match((await next.tendLauncher())!, /up to date/)
+    assert.equal(await next.tendLauncher(), null)
+    assert.deepEqual(launch(work), ['--settings', fileOf('BOT')])
+    await next.installShim()
+    assert.equal((await next.snapshot()).shim.failed, 0)
+  })
+
+  test('a new launcher is not installed when no program can run it', async () => {
+    const { app } = await setup({ runtime: refusing() })
+    await assert.rejects(() => app.installShim(), /Install Node.js/)
+    assert.equal(fs.existsSync(box.paths.bin), false)
+    assert.equal(await app.tendLauncher(), null)
+  })
+
+  test('an unreadable list of pins leaves a note without quoting it', async () => {
+    const { app } = await setup()
+    await app.installShim()
+    fs.writeFileSync(box.paths.routes, fakeToken('LEAK'))
+    assert.deepEqual(launch(work), [])
+    assert.equal(note(), 'routes\n')
+  })
+
+  test('remembers who made a workspace for when Orca is silent, but not for a later one at the same path', async () => {
+    answer('bot-1')
+    const { app } = await setup()
+    await app.installShim()
+    await app.tendLauncher()
+    box.assertMode(box.paths.owners, 0o600)
+    script('exit 1')
+    assert.deepEqual(launch(path.join(work, 'deep')), ['--settings', fileOf('BOT')])
+    assert.equal(splitCommand(await app.pinLaunch({ workspaceId: 'w', command: 'claude' }))![2], fileOf('BOT'))
+
+    fs.mkdirSync(path.join(work, 'deep', '.git'))
+    assert.deepEqual(launch(path.join(work, 'deep')), [])
+    assert.equal(note(), 'owner-unknown\n')
+    fs.renameSync(work, `${work}-old`)
+    fs.mkdirSync(work)
+    assert.deepEqual(recallOwner(box.paths.owners, work), { botId: null, known: false })
+    assert.deepEqual(launch(work), [])
+
+    // Orca's word always goes before what is remembered.
+    answer(null)
+    assert.deepEqual(launch(work), [])
+    script('exit 1')
+    assert.deepEqual(recallOwner(box.paths.owners, work), { botId: null, known: true })
   })
 
   test('an installed copy is brought up to date, a missing one is not created', async () => {
@@ -158,6 +265,7 @@ describe('the launcher', notOnWindows, () => {
     answer('bot-1')
     const { app } = await setup()
     assert.equal(splitCommand(await app.pinLaunch({ workspaceId: 'w', command: 'claude' }))![2], fileOf('BOT'))
+    fs.rmSync(box.paths.owners)
     script('exit 1')
     assert.equal(await app.pinLaunch({ workspaceId: 'w', command: 'claude' }), 'claude')
   })
@@ -223,11 +331,46 @@ describe('the session list', notOnWindows, () => {
     assert.equal((await row(app)).problem, 'pin-removed')
   })
 
+  test('gives the reason the launcher noted, and keeps a waiting restart while the launcher is broken', async () => {
+    answer('bot-1')
+    at = STARTED - 60_000
+    const { app } = await setup(options())
+    await app.installShim()
+    at = NOW
+    const leave = (word: string, when = STARTED) => {
+      const file = path.join(box.paths.launches, '4242')
+      box.write(file, `${word}\n`)
+      fs.utimesSync(file, when / 1000, when / 1000)
+    }
+    for (const [word, problem] of [['no-runtime', 'pin-launcher-failed'], ['routes', 'pin-launcher-failed'], ['settings', 'pin-settings'], ['owner-unknown', 'pin-owner-unknown']]) {
+      leave(word)
+      assert.equal((await row(app)).problem, problem)
+      assert.ok(SESSION_PROBLEMS[problem as keyof typeof SESSION_PROBLEMS])
+    }
+    // A note of an earlier process with the same number says nothing about this one.
+    leave('no-runtime', STARTED - 600_000)
+    assert.equal((await row(app)).problem, 'pin-not-applied')
+    await app.restartSession(id)
+
+    save('idle')
+    const broken = makeApp(box, { app: { orca, ...options(), runtime: '/nowhere' } }).app
+    await broken.tendLauncher()
+    assert.deepEqual((await row(broken)).fix, { kind: 'repair' })
+    await assert.rejects(() => broken.restartSession(id), /Repair it first/)
+    await broken.restartWaiting()
+    assert.deepEqual(ended, [])
+    assert.equal((await row(broken)).waiting, true)
+    const next = makeApp(box, { app: { orca, ...options() } }).app
+    await next.tendLauncher()
+    await next.restartWaiting()
+    assert.deepEqual(ended, [4242])
+  })
+
   test('a worker from before it followed its bot is told so', async () => {
     answer('bot-1')
     at = STARTED - 60_000
     const { app } = await setup(options())
     at = NOW
-    assert.equal((await row(app)).problem, 'pin-not-inherited')
+    assert.equal((await row(app)).problem, 'pin-not-applied')
   })
 })

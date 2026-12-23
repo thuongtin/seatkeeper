@@ -5,9 +5,11 @@ import { findAvatar, readAvatar } from './avatars.mjs'
 import { isAlive, listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
 import { findClaude, measure } from './measure.mjs'
-import { findOrca, listOwners, ownerAt, ownerOf } from './owner.mjs'
+import { forgetLaunches, isBroken, readLaunches, reasonFor } from './launches.mjs'
+import { findOrca, findOwner, listOwners, ownerAt, rememberOwners } from './owner.mjs'
 import { openQueue, sessionKey } from './queue.mjs'
 import { botOf, findPin, inheritedPin, isInside, mayInherit, settingsFor } from './route.mjs'
+import { findRuntimes, NODE_FOLDERS } from './runtime.mjs'
 import { attribute, findSessions, hasRunningCommand, listProcesses } from './sessions.mjs'
 import { findTargets, inspectSettings, TOKEN_KEY, writeTokens } from './settings-files.mjs'
 import { fingerprint, parseToken, redact } from './token.mjs'
@@ -43,7 +45,7 @@ const originalKey = (file) => `original.${crypto.createHash('sha256').update(fil
  *   end?: (pid: number) => void, meter?: typeof measure, log?: (text: string) => void
  * }} options
  */
-export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, platform = process.platform, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, orca = paths.sandbox ? null : findOrca(env, runtime), log = () => {} }) {
+export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, platform = process.platform, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, orca = paths.sandbox ? null : findOrca(env, runtime), nodeFolders = NODE_FOLDERS, log = () => {} }) {
   /** Windows has no exec and other quoting rules, so neither the launcher nor the launch hook can pin there. */
   const windows = platform === 'win32'
   const pinning = !windows
@@ -53,6 +55,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   /** When each process was told to end, so one that is still closing is not told twice. */
   const ended = new Map()
   let owners = { rows: [], at: -Infinity, sure: false }
+  /** The last trial of the launcher's programs: `works` is null until there was one. */
+  let trial = { at: -Infinity, works: null }
 
   const load = async () => ({ ...emptyState(), ...(await readJson(paths.state)) })
 
@@ -139,21 +143,25 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return local ? rows[0].path : null
   }
 
+  async function readOwners() {
+    if (now() - owners.at < OWNERS_AGE) return
+    const rows = await listOwners(orca)
+    owners = { rows: rows ?? owners.rows, at: now(), sure: rows !== null }
+  }
+
   /**
    * The bot that made the workspace holding `cwd`. `sure` is false when Orca could not be asked and
    * nothing is remembered: then nobody may conclude that the session has no pin.
    */
   async function readOwner(cwd) {
-    if (now() - owners.at >= OWNERS_AGE) {
-      const rows = await listOwners(orca)
-      owners = { rows: rows ?? owners.rows, at: now(), sure: rows !== null }
-    }
+    await readOwners()
     const botId = ownerAt(owners.rows, cwd)
     return { botId, sure: owners.sure || Boolean(botId) }
   }
 
   async function readSessions(state, targets) {
-    const launcher = (await readText(paths.shim)) !== null
+    const launcher = await readLauncher()
+    const notes = await readLaunches(paths)
     const bots = await listBots()
     const routes = routesOf(state)
     const byFp = new Map(state.accounts.map((account) => [account.fp, account.id]))
@@ -171,7 +179,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       const expectedFp = pin?.fp ?? settings.fp
       const accountId = byFp.get(uses.fp) ?? null
       // Without an answer from Orca a worker on its bot's account would look like one on a removed pin.
-      const problem = ownerUnknown ? null : problemOf(uses, pin, expectedFp, pinned?.setAt > session.startedAt, !direct)
+      const problem = ownerUnknown ? null : problemOf(uses, pin, expectedFp, pinned?.setAt > session.startedAt ? 'later' : reasonFor(session, notes))
       rows.push({
         pid: session.pid,
         title: session.name ?? (session.cwd ? path.basename(session.cwd) : `Process ${session.pid}`),
@@ -217,6 +225,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       await queue.take(key)
       return { restarted: false, gone: true }
     }
+    if (row.fix?.kind === 'repair') throw new Error('The launcher does not work, so a restart would not help yet. Repair it first.')
     if (row.fix?.kind !== 'restart') throw new Error('Seatkeeper cannot restart this session.')
     if (!(await isQuiet(row, targets)) || !(await endOnce(row, targets))) {
       await queue.add({ pid, startedAt, sessionId: row.sessionId })
@@ -272,7 +281,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     const targets = await findTargets(paths)
     const row = (await readSessions(await load(), targets)).find((item) => sessionKey(item) === key)
     if (!row && (await mayStillRun(entry))) return
-    if (row?.ownerUnknown) return
+    // Nothing can be said now, or a restart would end on the same account again: it stays in the queue.
+    if (row?.ownerUnknown || row?.fix?.kind === 'repair') return
     if (!row || row.sessionId !== entry.sessionId || row.fix?.kind !== 'restart') {
       if (await queue.take(key)) log('A waiting restart was dropped: its session has ended, changed, or no longer needs it.')
       return
@@ -373,7 +383,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       claudeFound: claude !== null,
       vault: vault.kind,
       pinning,
-      shim: { installed: (await readText(paths.shim)) !== null, path: paths.shim },
+      shim: { ...(await readLauncher()), path: paths.shim },
       refreshMinutes: settings.refreshMinutes ?? 15
     }
   }
@@ -655,7 +665,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     if (!cwd) return command
     const routes = routesOf(state)
     const bots = await listBots()
-    const owner = mayInherit(routes, { cwd }, bots) ? await ownerOf(orca, cwd) : null
+    const owner = mayInherit(routes, { cwd }, bots) ? (await findOwner(orca, cwd, { memory: paths.owners })).botId : null
     const pinFor = (args) => findPin(routes, { cwd, args }, bots) ?? (mayInherit(routes, { cwd, args }, bots) ? inheritedPin(routes, owner) : null)
     const result = pinCommand(command, (settings, args) => {
       const pin = pinFor(args)
@@ -674,34 +684,82 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     await change(async (state) => {
       await writePrivateJson(paths.routes, { pins: routesOf(state), bots: await listBots() })
     })
-    await writeShim()
+    await writeShim({ again: true })
     return { path: paths.shim }
   }
 
-  /** Writes the launcher files that differ. Each comes after those it needs, so a launch in between works. */
-  async function writeShim() {
-    const source = (...parts) => fs.readFile(path.join(sources, ...parts), 'utf8')
-    const files = [
-      ['route.mjs', await source('core', 'route.mjs')],
-      ['owner.mjs', await source('core', 'owner.mjs')],
-      ['resolve.mjs', await source('shim', 'resolve.mjs')],
-      ['runtime', `${runtime}\n`],
-      ['claude', await source('shim', 'claude.sh'), 0o700]
-    ]
+  /**
+   * Writes the launcher files that differ. Each comes after those it needs, so a launch in between works.
+   * Programs are only recorded after they ran the script. When none can, a launcher already there keeps
+   * its earlier list, and a new one is not installed.
+   */
+  async function writeShim({ again = false } = {}) {
     let changed = false
-    for (const [name, text, mode] of files) {
+    const put = async (name, text, mode, always = false) => {
       const file = path.join(paths.bin, name)
-      if ((await readText(file)) === text) continue
+      if (!always && (await readText(file)) === text) return
       await writeAtomic(file, text, mode)
       changed = true
     }
+    const source = (...parts) => fs.readFile(path.join(sources, ...parts), 'utf8')
+    await put('route.mjs', await source('core', 'route.mjs'))
+    await put('owner.mjs', await source('core', 'owner.mjs'))
+    await put('decide.mjs', await source('shim', 'decide.mjs'))
+    await put('orca-command', `${orca ?? ''}\n`)
+    const runtimes = await findRuntimes(path.join(paths.bin, 'decide.mjs'), { env, current: runtime, folders: nodeFolders })
+    trial = { at: now(), works: runtimes.length > 0 }
+    if (!trial.works) {
+      if ((await readText(paths.shim)) === null) await removeShim()
+      throw new Error('No program on this computer can run the launcher. Install Node.js 22 or later, then try again.')
+    }
+    // The time of this file is when the launcher was last put right, which older notes do not count against.
+    await put('runtimes', `${runtimes.join('\n')}\n`, undefined, again)
+    await put('claude', await source('shim', 'claude.sh'), 0o700)
+    // Up to 0.5.0. Left in place while a launch could still be using them, so gone at the next start.
+    if (!changed) for (const name of ['resolve.mjs', 'runtime']) await fs.rm(path.join(paths.bin, name), { force: true })
     return changed
   }
 
   /** The launcher is a copy, so after an update of the plugin an installed one is brought up to date. */
   const refreshShim = async () => (await readText(paths.shim)) !== null && writeShim()
 
-  const removeShim = () => fs.rm(paths.bin, { recursive: true, force: true })
+  /**
+   * Looks after an installed launcher: tries its programs once after every start of the plugin, and again
+   * while none works or when a launch has failed since.
+   * @returns {Promise<string | null>} what there is to log
+   */
+  async function tendLauncher() {
+    if (!pinning || (await readText(paths.shim)) === null) return null
+    await forgetLaunches(paths, now())
+    if ((await load()).pins.some((pin) => pin.kind === 'bot')) {
+      await readOwners()
+      if (owners.sure) rememberOwners(paths.owners, owners.rows)
+    }
+    const failed = (await readLaunches(paths)).some((note) => isBroken(note) && note.at > trial.at)
+    if (trial.works && !failed) return null
+    const before = trial.works
+    try {
+      const changed = await writeShim()
+      return changed || before === false ? 'The launcher was brought up to date.' : null
+    } catch (error) {
+      return before === false ? null : `The launcher could not be put right: ${error.message}`
+    }
+  }
+
+  /**
+   * Whether the launcher is there and applies pins. `failed` counts launches of the last day that it could
+   * not pin since it was last put right.
+   */
+  async function readLauncher() {
+    if (!pinning || (await readText(paths.shim)) === null) return { installed: false, broken: false, failed: 0, reason: null, failedAt: null }
+    const since = Math.max(now() - DAY, (await fs.stat(paths.runtimes).catch(() => null))?.mtimeMs ?? 0)
+    const notes = (await readLaunches(paths)).filter((note) => isBroken(note) && note.at > since).sort((a, b) => b.at - a.at)
+    return { installed: true, broken: trial.works === false, failed: notes.length, reason: notes[0]?.reason ?? null, failedAt: notes[0]?.at ?? null }
+  }
+
+  async function removeShim() {
+    for (const target of [paths.bin, paths.launches, paths.owners]) await fs.rm(target, { recursive: true, force: true })
+  }
 
   /**
    * Puts back what each settings file held before the first switch, then deletes everything saved.
@@ -737,7 +795,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
 
   return {
     snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
-    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, refreshShim, removeShim, uninstall
+    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, refreshShim, tendLauncher, removeShim, uninstall
   }
 }
 
@@ -752,9 +810,15 @@ function parseImport(text) {
   throw new Error('The import file is not a valid JSON object.')
 }
 
-/** Why a session is not on the account it should be on, or null. */
-function problemOf(uses, pin, expectedFp, pinnedLater, inherited) {
-  const unpinned = pinnedLater ? 'pin-later' : inherited ? 'pin-not-inherited' : 'pin-not-applied'
+/** What a note of the launcher means for the session it started. */
+const UNPINNED = { later: 'pin-later', 'owner-unknown': 'pin-owner-unknown', settings: 'pin-settings' }
+
+/**
+ * Why a session is not on the account it should be on, or null.
+ * @param {string | null} why the note its launch left, or `later` when the pin is newer than the session
+ */
+function problemOf(uses, pin, expectedFp, why) {
+  const unpinned = why ? UNPINNED[why] ?? 'pin-launcher-failed' : 'pin-not-applied'
   if (uses.via === 'override') return 'override'
   if (uses.via === 'unknown') return uses.keepsOldToken ? 'old-token' : pin ? unpinned : null
   if (uses.fp === expectedFp) return null
@@ -765,7 +829,10 @@ function problemOf(uses, pin, expectedFp, pinnedLater, inherited) {
 /** The one step that puts a session right, or null when restarting it would not help. */
 function fixOf(session, problem, launcher) {
   if (!problem || problem === 'override' || problem === 'own-settings') return null
-  if (problem.startsWith('pin-') && problem !== 'pin-removed' && !launcher) return { kind: 'launcher' }
+  if (problem.startsWith('pin-') && problem !== 'pin-removed') {
+    if (!launcher.installed) return { kind: 'launcher' }
+    if (launcher.broken) return { kind: 'repair' }
+  }
   if (session.host === 'orca') return { kind: 'restart' }
   if (session.host === 'terminal' && session.sessionId) return { kind: 'resume', command: `claude --resume ${session.sessionId}` }
   return null

@@ -16,12 +16,14 @@ const MAX_ROWS = 5000
  * The command line of the Orca that runs this. PATH is not searched: on Linux `orca` can be the
  * screen reader.
  */
-export function findOrca(env, runtime) {
+export function findOrca(env, runtime, recorded = null) {
   const app = /^(.*?\.app\/Contents)\//.exec(runtime)?.[1]
+  const resources = /^(.*?\/resources)\//.exec(runtime)?.[1]
   const files = [
     env.ORCA_CLI_COMMAND,
     env.ORCA_CLI_BIN_DIR && path.join(env.ORCA_CLI_BIN_DIR, 'orca'),
-    app ? path.join(app, 'Resources', 'bin', 'orca') : path.join(path.dirname(runtime), 'resources', 'bin', 'orca')
+    app ? path.join(app, 'Resources', 'bin', 'orca') : path.join(resources ?? path.join(path.dirname(runtime), 'resources'), 'bin', 'orca'),
+    recorded
   ]
   return files.find((file) => file && path.isAbsolute(file) && isProgram(file)) ?? null
 }
@@ -94,11 +96,59 @@ export async function listOwners(orca, options = {}) {
   return rows.map((row) => ({ dir: realDir(row.path), botId: botBehind(row, byId) }))
 }
 
+/** The innermost of `rows` holding a folder that is already resolved. */
+const innermost = (rows, here) => rows.filter(({ dir }) => isInside(here, dir)).sort((a, b) => b.dir.length - a.dir.length)[0] ?? null
+
 /** The bot behind the workspace holding `cwd`, or null. The innermost workspace decides. */
-export function ownerAt(owners, cwd) {
-  const here = realDir(cwd)
-  const [row] = owners.filter(({ dir }) => isInside(here, dir)).sort((a, b) => b.dir.length - a.dir.length)
-  return row?.botId ?? null
+export const ownerAt = (owners, cwd) => innermost(owners, realDir(cwd))?.botId ?? null
+
+/** The same, asked from Orca now. Launchers installed by 0.5.0 and earlier use it until they are replaced. */
+export const ownerOf = async (orca, cwd, options) => ownerAt((await listOwners(orca, options)) ?? [], cwd)
+
+/** Tells a folder from a later one at the same path. The device is left out: it changes when a disk is plugged in again. */
+function identityOf(dir) {
+  try {
+    const { ino, birthtimeMs } = fs.statSync(dir, { bigint: true })
+    return `${ino}:${birthtimeMs}`
+  } catch {
+    return null
+  }
 }
 
-export const ownerOf = async (orca, cwd, options) => ownerAt((await listOwners(orca, options)) ?? [], cwd)
+/** Keeps the owners for launches Orca does not answer in time. Losing this file costs nothing. */
+export function rememberOwners(file, owners) {
+  const temp = `${file}.${process.pid}.tmp`
+  try {
+    const rows = owners.map(({ dir, botId }) => ({ dir, botId, identity: identityOf(dir) })).filter((row) => row.identity)
+    const text = `${JSON.stringify({ version: 1, rows })}\n`
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return
+    fs.writeFileSync(temp, text, { mode: 0o600 })
+    fs.renameSync(temp, file)
+  } catch {
+    fs.rmSync(temp, { force: true })
+  }
+}
+
+/** @returns {{ botId: string | null, known: boolean }} what was remembered, if it is still about this folder. */
+export function recallOwner(file, cwd) {
+  const unknown = { botId: null, known: false }
+  try {
+    const { version, rows } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const here = realDir(cwd)
+    const row = version === 1 ? innermost(rows, here) : null
+    if (!row || row.identity !== identityOf(row.dir)) return unknown
+    // A repository further in is a newer workspace, about which nothing is remembered.
+    for (let dir = here; dir !== row.dir; dir = path.dirname(dir)) if (fs.existsSync(path.join(dir, '.git'))) return unknown
+    return { botId: row.botId, known: true }
+  } catch {
+    return unknown
+  }
+}
+
+/** Asks Orca, and falls back on what it said before. `known` is false when neither can tell. */
+export async function findOwner(orca, cwd, { memory, ...options }) {
+  const owners = await listOwners(orca, options)
+  if (!owners) return recallOwner(memory, cwd)
+  rememberOwners(memory, owners)
+  return { botId: ownerAt(owners, cwd), known: true }
+}

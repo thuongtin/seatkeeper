@@ -68,7 +68,7 @@ export function makeApp(box, options = {}) {
   const logs = []
   const app = createApp({
     paths: box.paths, vault, host, runtime: process.execPath, sources: path.resolve('src'),
-    env: { PATH: '' }, meter: async () => okReading(), processes: async () => new Map(),
+    env: { PATH: '' }, nodeFolders: [], meter: async () => okReading(), processes: async () => new Map(),
     log: (text) => logs.push(text), ...options.app
   })
   return { app, vault, logs }

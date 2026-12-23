@@ -59,7 +59,9 @@ When more than one pin could apply, the first of these decides:
 3. The pin of the bot that made the workspace.
 4. No pin: the shared account.
 
-The Sessions tab shows which one it was. For the third, the launcher asks Orca who made the workspace, which takes about a tenth of a second. If Orca does not answer within 1.5 seconds, the session starts on the shared account, and the Sessions tab then marks it.
+The Sessions tab shows which one it was. For the third, the launcher asks Orca who made the workspace, which takes about a tenth of a second. If Orca does not answer within 1.5 seconds, the launcher uses what Orca said before about that workspace, as long as it is still the same folder. If nothing is known, the session starts on the shared account, and the Sessions tab then marks it.
+
+The launcher never keeps Claude Code from starting. If it cannot apply a pin, the session starts on the shared account, the panel shows a red "Pins are not applied" with a **Repair** button, and the Sessions tab gives the reason. The launcher needs a program that can run JavaScript: it uses one inside Orca, or Node.js 22 or later. Each one is tried when the plugin starts, and passed over at a launch if it no longer works.
 
 If you already have a launcher folder early on your `PATH`, you can link to it instead: `ln -s ~/.config/seatkeeper/bin/claude <folder>/claude`.
 

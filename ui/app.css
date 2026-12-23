@@ -233,6 +233,8 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .banner > div { flex: 1; min-width: 0 }
 .banner p { font-size: 12px; overflow-wrap: anywhere }
 .sign { color: var(--warning); align-self: start }
+.banner.danger { border-color: var(--danger-text); background: color-mix(in srgb, var(--danger) 13%, var(--orca-background)) }
+.banner.danger :is(strong, .sign) { color: var(--danger-text) }
 .empty { justify-items: center; text-align: center; padding: 48px 16px; gap: 12px }
 .empty h2 { font-size: 17px; color: inherit }
 .empty p { max-width: 38ch; color: var(--quiet); text-wrap: balance }

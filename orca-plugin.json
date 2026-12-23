@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "seatkeeper",
   "name": "Seatkeeper",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Works with Claude Code: switch between several Claude accounts, pin one to a bot or project, read real usage limits, and see which account every running session is on.",
   "author": { "name": "Thuong Tin Ho" },
   "license": "MIT",

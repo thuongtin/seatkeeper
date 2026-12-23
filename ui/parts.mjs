@@ -2,7 +2,7 @@ import { act, addAccount, addPin, justLanded, keepRunning, refresh, refreshAll, 
 import { cta, phaseOf } from './cta.mjs'
 import { h } from './dom.mjs'
 import { face } from './faces.mjs'
-import { clock, fixText, forecastBasis, forecastText, percent, pinReason, SESSION_PROBLEMS, sessionSource } from './format.mjs'
+import { clock, fixText, forecastBasis, forecastText, launcherFault, percent, pinReason, SESSION_PROBLEMS, sessionSource } from './format.mjs'
 import { icon } from './icons.mjs'
 import { since, until, untilBrief } from './live.mjs'
 import { describe, jack, ladder, levelTag, needleMeter, reading } from './meters.mjs'
@@ -127,13 +127,16 @@ export function stateSentence({ global, accounts }) {
 
 /** Things that need a decision, most serious first. */
 export function banners(snapshot) {
-  const { global, accounts, claudeFound, vault } = snapshot
+  const { global, accounts, claudeFound, vault, shim, pins } = snapshot
+  const fault = pins.length > 0 && launcherFault(shim, Date.now())
   const desired = accountOf(snapshot, global.desiredId)
   const stronger = global.targets.filter((target) => target.stronger)
   const unreadable = global.targets.filter((target) => target.status === 'unreadable')
-  const banner = (title, text, button) => h('div.banner', { role: 'status' }, h('span.sign', { 'aria-hidden': 'true' }, '▲'), h('div', null, h('strong', null, title), h('p', null, text)), button)
+  const banner = (title, text, button, tone = '') => h(`div.banner${tone}`, { role: tone ? 'alert' : 'status' }, h('span.sign', { 'aria-hidden': 'true' }, '▲'), h('div', null, h('strong', null, title), h('p', null, text)), button)
   const again = desired && cta({ key: 'again', tone: 'fix', icon: 'plug', label: `Use ${desired.name}`, onclick: (event) => switchTo(event.currentTarget, desired) })
   return [
+    fault && banner('Pins are not applied', fault, cta({ key: 'repair', tone: 'danger', icon: 'restart', label: 'Repair',
+      onclick: (event) => act(event.currentTarget, 'installShim', {}, 'The launcher works again. Restart the sessions on the wrong account.', { busy: 'Repairing', done: 'Repaired' }) }), '.danger'),
     global.status === 'split' && banner('Settings files disagree', 'Sessions started by Orca and in a terminal would use different accounts.', again),
     global.status === 'changed' && banner('Changed outside Seatkeeper', `Another tool edited the Claude Code settings${desired ? ` after you chose ${desired.name}` : ''}.`, again),
     stronger.length > 0 && banner('A stronger credential is set', `${stronger[0].stronger} in ${stronger[0].file} wins over every saved account.`),
@@ -203,7 +206,8 @@ export function fixCard(snapshot) {
       h('h2', null, icon(calm ? 'later' : 'alert'), calm ? `${wrong.length} waiting to restart` : `${wrong.length} ${wrong.length === 1 ? 'session' : 'sessions'} on the wrong account`),
       sameReason(wrong) && h('p', null, SESSION_PROBLEMS[wrong[0].problem]),
       chats.length > 0 && h('p', null, busy > 0 && busy < open.length && 'Idle chats restart now, working ones when they finish. ', 'The conversation stays. Your next message continues it on the right account.'),
-      wrong.some((session) => session.fix?.kind === 'launcher') && h('p', null, 'Install the launcher first: Manager, Setup tab.')),
+      wrong.some((session) => session.fix?.kind === 'launcher') && h('p', null, 'Install the launcher first: Manager, Setup tab.'),
+      wrong.some((session) => session.fix?.kind === 'repair') && h('p', null, 'Repair the launcher first. Until then a restart would not change the account.')),
     (open.length > 0 || phaseOf('restart-all')) &&
       cta({ key: 'restart-all', tone: 'fix', class: 'large', icon: busy && busy === open.length ? 'later' : 'restart', label, onclick: (event) => restartAll(event.currentTarget, open) }))
 }
