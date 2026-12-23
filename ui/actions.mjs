@@ -21,9 +21,9 @@ export async function act(button, name, input, done, labels = {}) {
   return perform(button, labels, () => request(name, input), done)
 }
 
-async function perform(button, { busy = 'Working', done: short = 'Done' }, job, done) {
+async function perform(button, { busy = 'Working', done: short = 'Done', failed }, job, done) {
   try {
-    const result = await track(button.dataset.key, { busy, done: short }, job)
+    const result = await track(button.dataset.key, { busy, done: short, failed }, job)
     say(typeof done === 'function' ? done(result) : done)
     return true
   } catch (error) {
@@ -123,12 +123,48 @@ export async function switchTo(button, account) {
   setTimeout(() => (landed = null), 1200)
 }
 
+const seconds = (at) => `${Math.max(1, Math.ceil((at - Date.now()) / 1000))} s`
+
 /** A refused token is an answer from the service, but not one to show a tick for. */
-export const measure = (button, account) =>
-  perform(button, { busy: 'Reading', done: 'Read' }, async () => {
-    const result = await request('measureAccount', { id: account.id })
-    if (result?.message) throw new Error(result.message)
-  }, `Usage of ${account.name} read.`)
+async function readOne({ id }) {
+  const result = await request('measureAccount', { id })
+  if (result?.message) throw new Error(result.message)
+}
+
+const REFRESH = { busy: 'Refreshing', done: 'Updated', failed: 'Failed' }
+
+/** Takes a new reading. Right after the last try it only says how long to wait. */
+export function refresh(button, account) {
+  if (account.readableAt > Date.now()) {
+    return say(`${account.name}: ${account.check.status === 'failed' ? 'last tried' : 'updated'} just now. Refresh again in ${seconds(account.readableAt)}.`)
+  }
+  return perform(button, REFRESH, () => readOne(account), `Usage of ${account.name} updated.`)
+}
+
+/** A few at a time: each reading starts Claude Code once. */
+const LANES = 3
+
+/** Reads every account not read just now. One failure does not stop the rest, and is named. */
+export function refreshAll(button, accounts) {
+  const open = accounts.filter((account) => !(account.readableAt > Date.now()))
+  if (!open.length) return say(`Every account was tried just now. Refresh again in ${seconds(Math.min(...accounts.map((account) => account.readableAt)))}.`)
+  const failed = []
+  return perform(button, REFRESH, async (progress) => {
+    const queue = [...open]
+    let finished = 0
+    const show = () => progress(`Refreshing ${finished} of ${open.length}`, finished / open.length)
+    show()
+    await Promise.all(Array.from({ length: LANES }, async () => {
+      for (let account = queue.shift(); account; account = queue.shift()) {
+        const one = account
+        await track(`refresh-${one.id}`, REFRESH, () => readOne(one)).catch((error) => failed.push(`${one.name}: ${messageOf(error)}`))
+        finished++
+        show()
+      }
+    }))
+    if (failed.length) throw new Error(`${open.length - failed.length} of ${open.length} updated. ${failed.join(' ')}`)
+  }, `${open.length} ${open.length === 1 ? 'account' : 'accounts'} updated.`)
+}
 
 export const restart = (button, session) =>
   act(button, 'restartSession', { pid: session.pid, startedAt: session.startedAt }, ({ restarted, gone }) =>

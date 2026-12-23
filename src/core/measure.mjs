@@ -131,7 +131,11 @@ export function parseOutput(output) {
   if (!result) {
     return { status: 'failed', windows, tokens, message: 'Claude Code stopped before answering.' }
   }
-  if (!result.is_error) return { status: 'ok', windows, tokens, message: null }
+  if (!result.is_error) {
+    // An answer without a limit is no reading: the old numbers must not pass for new ones.
+    if (!windows.length) return { status: 'failed', windows, tokens, message: 'Claude Code answered, but reported no usage limits.' }
+    return { status: 'ok', windows, tokens, message: null }
+  }
   const code = result.api_error_status
   if (code === 401) {
     return { status: 'invalid', windows: [], tokens, message: 'Anthropic did not accept this token. Create a new one with `claude setup-token`.' }

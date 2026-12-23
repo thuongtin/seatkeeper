@@ -68,16 +68,16 @@ export function cyclesOf(history, id) {
 
 /**
  * What can honestly be said about each window right now.
- * `fresh`: read within the hour. `stale`: read earlier, and since usage only grows inside a window
- * the number is a lower bound. `reset`: the window has ended and nobody has read the new one.
+ * `fresh`: read within the hour. `stale`: read earlier, or a newer try failed (`failed`); since usage
+ * only grows inside a window, the number is then a lower bound. `reset`: the window has ended and nobody has read the new one.
  */
-export function describeWindows(history, now) {
+export function describeWindows(history, now, failed = false) {
   const latest = history.at(-1)
   if (!latest) return []
   return latest.windows
     .map(({ id, used, resetsAt, limited }) => {
       const state =
-        resetsAt !== null && resetsAt <= now ? 'reset' : now - latest.at > STALE_AFTER ? 'stale' : 'fresh'
+        resetsAt !== null && resetsAt <= now ? 'reset' : failed || now - latest.at > STALE_AFTER ? 'stale' : 'fresh'
       const cycle = cyclesOf(history, id).at(-1)
       return {
         id,

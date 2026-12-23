@@ -4,7 +4,7 @@ import { h } from './dom.mjs'
 import { icon } from './icons.mjs'
 import { live } from './live.mjs'
 import { jack } from './meters.mjs'
-import { accountOf, accountTools, addButton, banners, emptyState, limitBars, loginButton, meters, missingNote, onBadge, pinGroups, readButton, readingLine, sessionGroups, stateSentence, switchButton, wrongOf } from './parts.mjs'
+import { accountOf, accountTools, addButton, banners, emptyState, limitBars, loginButton, meters, missingNote, onBadge, pinGroups, readingLine, refreshAllButton, refreshButton, sessionGroups, stateSentence, switchButton, wrongOf } from './parts.mjs'
 import { createTabs } from './tabs.mjs'
 
 const tabs = createTabs('Seatkeeper', () => page.draw())
@@ -29,6 +29,7 @@ function usage(snapshot, notices) {
   return [
     notices,
     wrong.length > 0 && fixLink(wrong),
+    accounts.length > 1 && h('div.all', null, h('span.quiet', null, 'Usage of all accounts'), refreshAllButton(snapshot)),
     active ? deck(active, now) : h('section.deck.off', null, h('header', null, jack(null, { large: true }), h('h1', null, stateSentence(snapshot))),
       h('p.quiet', null, 'Usage is only known for saved accounts.')),
     others.length > 0 && h('section', null, h('header', null, h('h2', null, 'Other accounts')),
@@ -48,11 +49,14 @@ const fixLink = (wrong) => {
 
 const deck = (account, now) =>
   h('section', { class: `deck slot-${account.slot}${justLanded(account) ? ' landed' : ''}` },
-    h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)), readButton(account)),
+    h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)), refreshButton(account)),
     meters(account, now))
 
 const usageRow = (account, now) =>
-  h('li.account', null, jack(account, { plugged: account.sessions > 0 }), h('strong.name', null, account.name), limitBars(account, now), switchButton(account))
+  h('li.account.brief', null, jack(account, { plugged: account.sessions > 0 }),
+    h('div.name', null, h('strong', null, account.name), readingLine(account, now, true)),
+    limitBars(account, now),
+    h('div.acts', null, refreshButton(account, 'mini'), switchButton(account)))
 
 function manage(snapshot) {
   const { accounts, global, now } = snapshot
@@ -70,7 +74,7 @@ const accountRow = (account, now) =>
     h('div.name', null, h('strong', null, account.name), h('span.quiet', null, `${count(account.sessions, 'session')} · ${count(account.pins, 'pin')}`)),
     limitBars(account, now),
     account.active ? onBadge(account) : switchButton(account),
-    h('div.foot', null, readingLine(account, now), h('div.tools', null, readButton(account, 'small bare'), accountTools(account))))
+    h('div.foot', null, readingLine(account, now), h('div.tools', null, refreshButton(account, 'small bare'), accountTools(account))))
 
 const loginRow = (global) =>
   global.status !== 'login' && global.status !== 'unmanaged' &&

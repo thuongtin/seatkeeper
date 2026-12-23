@@ -1,8 +1,8 @@
-import { act, addAccount, addPin, justLanded, keepRunning, measure, removeAccount, rename, replaceToken, restart, restartAll, switchTo } from './actions.mjs'
+import { act, addAccount, addPin, justLanded, keepRunning, refresh, refreshAll, removeAccount, rename, replaceToken, restart, restartAll, switchTo } from './actions.mjs'
 import { cta, phaseOf } from './cta.mjs'
 import { h } from './dom.mjs'
 import { face } from './faces.mjs'
-import { fixText, forecastBasis, forecastText, percent, pinReason, SESSION_PROBLEMS, sessionSource } from './format.mjs'
+import { clock, fixText, forecastBasis, forecastText, percent, pinReason, SESSION_PROBLEMS, sessionSource } from './format.mjs'
 import { icon } from './icons.mjs'
 import { since, until, untilBrief } from './live.mjs'
 import { describe, jack, ladder, levelTag, needleMeter, reading } from './meters.mjs'
@@ -63,22 +63,38 @@ export function meters(account, now) {
   ]
 }
 
-/** When the numbers were read, and what went wrong if the last try failed. */
-export function readingLine(account, now) {
-  const { check } = account
-  if (account.measuring) return h('p.quiet', null, 'Reading usage...')
-  if (!check) return h('p.quiet', null, 'Never read.')
-  if (check.status === 'invalid') return h('p.warn', null, '▲ ', check.message ?? 'The token was refused.', ' Replace it.')
-  if (check.status === 'failed') return h('p.warn', null, '▲ Last try failed ', since(check.at, now), ': ', check.message)
-  return h('p.quiet', null, 'Read ', since(check.at, now))
+/** When the numbers shown were read: the time, and how long ago. */
+const updated = (at, now) => [clock(at, now), ' · ', since(at, now)]
+
+/** When the numbers were read, and what went wrong if a later try failed. `short` leaves out the cause. */
+export function readingLine(account, now, short = false) {
+  const { check, readAt } = account
+  if (account.measuring) return h('p.quiet', null, 'Refreshing...')
+  if (!check) return h('p.quiet', null, 'Never read')
+  if (check.status === 'invalid') return h('p.warn', null, '▲ ', short ? 'Refresh failed ' : check.message ?? 'The token was refused.', short ? since(check.at, now) : ' Replace it.')
+  if (check.status === 'failed') {
+    return h('div', { title: check.message },
+      h('p.warn', null, '▲ Refresh failed ', since(check.at, now), !short && `: ${check.message}`),
+      readAt && h('p.quiet', null, 'Numbers from ', updated(readAt, now)))
+  }
+  return h('p.quiet', null, 'Updated ', updated(readAt ?? check.at, now))
 }
 
-export const readButton = (account, more = '') =>
+const COST = 'Asks Claude now with one very small Haiku request, which counts towards the account. It starts the 5-hour window if none is running.'
+
+export const refreshButton = (account, more = '') =>
   cta({
-    key: `read-${account.id}`, icon: 'read', label: 'Read now', name: `Read usage of ${account.name}`, class: more,
-    busy: account.measuring && 'Reading',
-    title: 'Sends one very small Haiku request. It starts the 5-hour window if none is running.',
-    onclick: (event) => measure(event.currentTarget, account)
+    key: `refresh-${account.id}`, icon: 'refresh', label: 'Refresh', name: `Refresh usage of ${account.name}`, class: more,
+    busy: account.measuring && 'Refreshing', restUntil: account.readableAt, title: COST,
+    onclick: (event) => refresh(event.currentTarget, account)
+  })
+
+export const refreshAllButton = ({ accounts }) =>
+  accounts.length > 1 && cta({
+    key: 'refresh-all', icon: 'refresh', label: 'Refresh all', name: 'Refresh usage of all accounts',
+    restUntil: accounts.every((account) => account.readableAt) ? Math.min(...accounts.map((account) => account.readableAt)) : null,
+    title: `${COST} Once for each account.`,
+    onclick: (event) => refreshAll(event.currentTarget, accounts)
   })
 
 /** In the color of the account it plugs in. */

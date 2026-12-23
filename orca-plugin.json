@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "seatkeeper",
   "name": "Seatkeeper",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Works with Claude Code: switch between several Claude accounts, pin one to a bot or project, read real usage limits, and see which account every running session is on.",
   "author": { "name": "Thuong Tin Ho" },
   "license": "MIT",
@@ -57,7 +57,7 @@
     "newFiles": [{ "id": "manager", "title": "Seatkeeper Manager", "extension": ".seatkeeper", "template": "ui/manager.seatkeeper" }],
     "commands": [
       { "id": "seatkeeper.status", "title": "Seatkeeper: Show Current Account" },
-      { "id": "seatkeeper.measure", "title": "Seatkeeper: Read Usage of Current Account" }
+      { "id": "seatkeeper.measure", "title": "Seatkeeper: Refresh Usage of Current Account" }
     ],
     "hooks": [{ "event": "agent.launch.before" }],
     "statusBarItems": [

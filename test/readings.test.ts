@@ -44,6 +44,7 @@ describe('reading usage', () => {
     assert.equal(failed.status, 'failed')
     assert.doesNotMatch(failed.message!, /FAKE_Leak/)
     assert.equal(parseOutput('').status, 'failed')
+    assert.equal(parseOutput(result()).status, 'failed', 'an answer without limits is no reading')
   })
 
   test('runs Claude Code alone in a clean folder, with only this token', notOnWindows, async () => {
@@ -80,6 +81,11 @@ describe('what a reading still says later', () => {
     assert.deepEqual([at(5).state, at(5).used], ['fresh', 0.57])
     assert.deepEqual([at(90).state, at(90).used], ['stale', 0.57])
     assert.deepEqual([at(181).state, at(181).used, at(181).level], ['reset', null, null])
+  })
+
+  test('after a failed try the old number is no more than a lower bound', () => {
+    const [window] = describeWindows([row(now, 0.57, now + 180 * MIN)], now + MIN, true)
+    assert.deepEqual([window.state, window.used], ['stale', 0.57])
   })
 
   test('small differences in the reset time are the same window', () => {

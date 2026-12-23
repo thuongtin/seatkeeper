@@ -15,6 +15,8 @@ import { appendReading, cyclesOf, describeWindows, readHistory, removeHistory, w
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
+/** How soon an account may be read again. Each reading is a request that counts towards its usage. */
+export const COOLDOWN = 30_000
 /** Colour and letter positions an account can take. The first free one is used and then kept. */
 const SLOTS = 8
 const MAX_NAME = 40
@@ -352,8 +354,11 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
         active: global.accountId === account.id,
         sessions: sessions.filter((session) => session.accountId === account.id).length,
         pins: state.pins.filter((pin) => pin.accountId === account.id).length,
-        windows: describeWindows(history, at),
+        windows: describeWindows(history, at, account.check?.status === 'failed'),
         check: account.check ?? null,
+        // The numbers are from this time, also when a later try failed.
+        readAt: history.at(-1)?.at ?? null,
+        readableAt: readableAt(account),
         measuring: measuring.has(account.id)
       })
     }
@@ -583,12 +588,22 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       state.pins = state.pins.filter((pin) => pin.id !== id)
     })
 
-  /** One reading at a time per account; a second request joins the first. */
+  /** When a pause after the last try ends, or null when there is none. */
+  function readableAt({ check }) {
+    const since = check ? now() - check.at : COOLDOWN
+    return since >= 0 && since < COOLDOWN ? check.at + COOLDOWN : null
+  }
+
+  /**
+   * One reading at a time per account; a second request joins the first. Within `COOLDOWN` of the
+   * last try no request is sent, and the answer says so with `tooSoon`.
+   */
   function measureAccount({ id }) {
     const running = measuring.get(id)
     if (running) return running
     const job = (async () => {
       const account = accountOf(await load(), id)
+      if (readableAt(account)) return { status: account.check.status, message: account.check.message, tooSoon: true }
       const reading = await read(await tokenOf(account))
       return change(async (state) => {
         const current = state.accounts.find((item) => item.id === id)

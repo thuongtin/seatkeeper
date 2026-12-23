@@ -5,7 +5,7 @@ import { cta } from './cta.mjs'
 import { h } from './dom.mjs'
 import { live } from './live.mjs'
 import { jack } from './meters.mjs'
-import { accountOf, accountTools, addButton, banners, emptyState, fixCard, loginButton, MAIN_WINDOWS, meters, missingNote, pinGroups, readButton, readingLine, stateSentence, switchButton, wrongOf } from './parts.mjs'
+import { accountOf, accountTools, addButton, banners, emptyState, fixCard, loginButton, MAIN_WINDOWS, meters, missingNote, pinGroups, readingLine, refreshAllButton, refreshButton, stateSentence, switchButton, wrongOf } from './parts.mjs'
 import { drawCords, patchBay } from './patchbay.mjs'
 import { createTabs } from './tabs.mjs'
 
@@ -26,6 +26,7 @@ function view(snapshot) {
     h('header.top', null, h('h1', null, stateSentence(snapshot)),
       h('span.quiet', null, `${sessions.length} running, `, wrong ? `${wrong} on the wrong account` : 'all where they should be'),
       global.status !== 'login' && global.status !== 'unmanaged' && loginButton('Use /login instead'),
+      refreshAllButton(snapshot),
       addButton(snapshot)),
     banners(snapshot),
     tabs([
@@ -48,7 +49,7 @@ function select(id) {
 const detail = (account, { now, global }) =>
   h('section', { class: `deck slot-${account.slot}` },
     h('header', null, jack(account, { large: true }), h('div', null, h('h1', null, account.name), readingLine(account, now)),
-      readButton(account), account.id !== global.accountId && switchButton(account)),
+      refreshButton(account), account.id !== global.accountId && switchButton(account)),
     meters(account, now),
     h('div.history', { 'data-history': account.id }),
     h('footer', null, accountTools(account)))

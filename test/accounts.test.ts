@@ -33,6 +33,32 @@ describe('accounts and switching', () => {
     assert.equal(fs.readFileSync(box.main, 'utf8'), before)
   })
 
+  test('a refresh takes a new reading, but not again and again', async () => {
+    let clock = Date.now()
+    let next: any = okReading(0.4, clock + 3600_000)
+    let requests = 0
+    const { app } = makeApp(box, { app: { now: () => clock, meter: async () => { requests++; return next } } })
+    const id = await add(app, 'Work')
+    const seen = async () => (await app.snapshot()).accounts[0]
+    const first = clock
+    assert.equal((await app.measureAccount({ id })).tooSoon, true)
+    assert.equal(requests, 1)
+    assert.equal((await seen()).readableAt, first + 30_000)
+
+    clock += 30_000
+    assert.equal((await seen()).readableAt, null)
+    next = okReading(0.55, first + 3600_000)
+    await Promise.all([app.measureAccount({ id }), app.measureAccount({ id })])
+    assert.equal(requests, 2, 'presses at the same time share one request')
+    assert.deepEqual([(await seen()).windows[0].used, (await seen()).readAt], [0.55, first + 30_000])
+
+    clock += 60_000
+    next = { status: 'failed', windows: [], tokens: null, message: 'offline' }
+    assert.equal((await app.measureAccount({ id })).message, 'offline')
+    const after = await seen()
+    assert.deepEqual([after.readAt, after.check.at, after.windows[0].state], [first + 30_000, first + 90_000, 'stale'])
+  })
+
   test('one unreadable file stops the switch before anything is written', async () => {
     box.write(box.main, { a: 1 })
     box.write(box.orca, '{ broken')

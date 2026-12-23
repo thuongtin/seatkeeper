@@ -22,8 +22,9 @@ export const phaseOf = (key) => states.get(key)?.phase ?? null
  * A button that shows what happens after it is pressed.
  * `tone` says what it is for: fix, primary, switch, danger (asks first or is final), remove, or plain.
  * `name` is read aloud instead of the label when the label alone is not clear.
+ * Until the time `restUntil` it looks resting; `onclick` still runs, to say why.
  */
-export function cta({ key, tone = 'plain', icon: symbol, label, name, busy = false, onclick, class: more = '', ...props }) {
+export function cta({ key, tone = 'plain', icon: symbol, label, name, busy = false, restUntil = null, onclick, class: more = '', ...props }) {
   const node = h('button', {
     type: 'button', ...props, class: `cta ${tone} ${more}`.trim(), 'data-key': key,
     onclick: (event) => {
@@ -32,13 +33,15 @@ export function cta({ key, tone = 'plain', icon: symbol, label, name, busy = fal
       else onclick?.(event)
     }
   })
-  looks.set(node, { symbol, label, name, busy })
+  looks.set(node, { symbol, label, name, busy, restUntil })
   paint(node)
+  const rest = restUntil - Date.now()
+  if (rest > 0) setTimeout(() => paint(node), rest + 50)
   return node
 }
 
 function paint(node) {
-  const { symbol, label, name, busy } = looks.get(node)
+  const { symbol, label, name, busy, restUntil } = looks.get(node)
   const state = states.get(node.dataset.key) ?? (busy ? { phase: 'busy', label: busy } : null)
   const phase = state?.phase
   if (phase) node.dataset.phase = phase
@@ -46,7 +49,9 @@ function paint(node) {
   // Not `disabled`: that would drop keyboard focus.
   node.toggleAttribute('aria-busy', false)
   if (phase === 'busy') node.setAttribute('aria-busy', 'true')
-  if (phase === 'busy' || phase === 'done') node.setAttribute('aria-disabled', 'true')
+  const resting = !phase && restUntil > Date.now()
+  node.classList.toggle('resting', resting)
+  if (resting || phase === 'busy' || phase === 'done') node.setAttribute('aria-disabled', 'true')
   else node.removeAttribute('aria-disabled')
   if (name && !phase) node.setAttribute('aria-label', name)
   else if (name) node.setAttribute('aria-label', `${state.label}: ${name}`)
@@ -67,10 +72,10 @@ function set(key, state) {
 }
 
 /**
- * Runs `job` and shows it on the button: busy, then done or "Try again". `job` gets a function to
+ * Runs `job` and shows it on the button: busy, then `done` or `failed`. `job` gets a function to
  * report progress with a label and a part from 0 to 1. Errors are passed on.
  */
-export async function track(key, { busy, done }, job) {
+export async function track(key, { busy, done, failed = 'Try again' }, job) {
   // The button does not get narrower, so what is beside it stays put.
   const width = Math.ceil(nodesOf(key)[0]?.getBoundingClientRect().width ?? 0)
   set(key, { phase: 'busy', label: busy, width })
@@ -88,7 +93,7 @@ export async function track(key, { busy, done }, job) {
     settle('done', done, DONE_FOR)
     return result
   } catch (error) {
-    settle('failed', 'Try again', FAILED_FOR)
+    settle('failed', failed, FAILED_FOR)
     throw error
   }
 }

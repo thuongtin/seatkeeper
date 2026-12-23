@@ -12,7 +12,7 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 
 - **Switch.** New Claude Code sessions use the chosen account, in your terminal and in Orca's Claude profiles. Running sessions that follow `settings.json` move over at their next request.
 - **Pin.** Keep a bot or a project folder on one account. A project pin also covers the repository's worktrees, wherever they are stored. Workers a pinned bot starts in a workspace it made use the bot's account too, in any project, and so do the workers they start.
-- **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with the time left until each reset. Some accounts report no 5-hour limit; the panel then says "not reported".
+- **Read usage.** 5-hour and 7-day limits, plus any other limit the service reports, with the time left until each reset. Some accounts report no 5-hour limit; the panel then says "not reported". **Refresh** takes a new reading of one account, **Refresh all** of every account, and each shows when its numbers were read.
 - **Forecast.** Whether a limit may run out before its reset, as a range based on your own readings. With too few readings it says so instead of guessing.
 - **Check.** Each running session shows its bot's picture and the account it uses. A session on the wrong one is marked, with the reason and a way to fix it.
 
@@ -91,7 +91,11 @@ Create the file with `umask 077` so it is never readable by others, and turn the
 
 ## Cost of a reading
 
-A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. In one check, a reading used about 4,700 tokens in total. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window.
+A reading asks your own Claude Code to answer one tiny Haiku prompt, which counts towards that account's usage. In the latest check (Claude Code 2.1.357), a reading used 440 input and 4 output tokens; an earlier version used about 4,700 in total. Automatic readings run only for accounts with an active session, every 15 minutes by default. An idle account is read only when you ask, because a request starts its 5-hour window. **Refresh** and **Refresh all** do the same for the accounts you choose, idle ones included.
+
+After a try, the same account can be refreshed again in 30 seconds. If a refresh fails, the old numbers stay, marked "at least" (`≥`) with the time they were read.
+
+There is no free way to get these numbers with a setup token: Claude Code's own `/usage` shows no plan limits for one.
 
 ## Where tokens are kept
 

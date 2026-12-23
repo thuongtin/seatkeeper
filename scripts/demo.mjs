@@ -63,7 +63,8 @@ const history = {
 }
 const account = (id, name, slot, active, sessions, pins) => ({
   id, name, slot, active, sessions, pins, windows: describeWindows(history[id], now),
-  check: { at: history[id].at(-1).at, status: 'ok', message: null, tokens: 12, failures: 0 }, measuring: false
+  check: { at: history[id].at(-1).at, status: 'ok', message: null, tokens: 12, failures: 0 }, measuring: false,
+  readAt: history[id].at(-1).at, readableAt: null
 })
 const session = (pid, title, folder, accountId, more) => ({
   pid, title, folder, busy: false, updatedAt: now, startedAt: now - HOUR, accountId, via: 'settings', sure: true,

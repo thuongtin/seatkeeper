@@ -49,8 +49,8 @@ function timeLeft(ms) {
 function describe({ now, accounts, sessions, ...rest }) {
   const nameOf = (id) => accounts.find((account) => account.id === id)?.name
   const lines = [summary({ accounts, sessions, ...rest }), '']
-  for (const { name, active, windows, check } of accounts) {
-    lines.push(`${active ? '*' : ' '} ${name}`)
+  for (const { name, active, windows, check, readAt } of accounts) {
+    lines.push(`${active ? '*' : ' '} ${name}${readAt ? `, read ${timeLeft(now - readAt)} ago` : ''}`)
     for (const { label, used, state, resetsAt } of windows) {
       const amount = used === null ? 'has reset since the last reading' : `${state === 'stale' ? 'at least ' : ''}${Math.round(used * 100)}%`
       lines.push(`    ${label}: ${amount}${resetsAt > now ? `, resets in ${timeLeft(resetsAt - now)}` : ''}`)

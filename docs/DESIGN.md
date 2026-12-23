@@ -52,7 +52,8 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | Shown | Source | Accuracy and missing data |
 | --- | --- | --- |
 | Usage % | `rate_limit_event` in the output of one `claude -p` request made with that account's token | The service's own number, in steps of about 1%. Correct at the time of the reading. That event is not documented by Anthropic, so it can change |
-| `≥ 20%` | The same, read more than 60 minutes ago | Usage only grows inside a window, so an old reading is a lower bound |
+| `≥ 20%` | The same, read more than 60 minutes ago, or a newer try failed | Usage only grows inside a window, so an old reading is a lower bound |
+| "Updated 10:42" | When the numbers shown were read (`readAt`) | A failed try does not change it. An answer without any limit counts as a failed try |
 | No value after a reset | The reset time has passed with no newer reading | The new window has not been read, so no number is shown |
 | Reset countdown | `resetsAt` of the same event, minus this computer's clock | To the second at the source, shown to the minute. A wrong system clock shifts it |
 | "Not reported" | The reading holds no such limit | Shown as an empty bar without a number. It does not mean 0% |
@@ -149,6 +150,12 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 
 - The launcher is a copy in `~/.config/seatkeeper/bin`, so an update of the plugin did not reach it. The worker now compares the copy at its first check and brings it up to date.
 - Reading `botOwner` alone was not enough. The first real test worker was started by another worker, and its workspace had no `botOwner`. 0.4.1 follows the parent workspace. A dry run on workspaces made by bots themselves had not shown this.
+
+### Lessons from 0.5.0
+
+- Where a refresh can get its number was checked with a real setup token on Claude Code 2.1.357. `claude -p "/usage"` answers without plan limits. The control request `get_usage` answers `rate_limits_available: false`. The address Claude Code uses for its own usage page is undocumented and answered 429, so it is not used. One tiny Haiku request returns the limits as the service sent them with that answer, so it stays the only source.
+- Pressing again within 30 seconds of the last try sends nothing (`COOLDOWN` in `app.mjs`). The pause is in the core, so it also holds for the command line and for a second window.
+- `check.at` is the time of the last try, not of the numbers. Showing it as "Read ..." would have made old numbers look new after a failure.
 
 ## Publishing
 

@@ -79,15 +79,19 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .icon { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: rotate .25s cubic-bezier(.2, 1.4, .4, 1), translate .2s cubic-bezier(.2, 1.4, .4, 1) }
 .small .icon { width: 13px; height: 13px }
 .large .icon { width: 18px; height: 18px }
-.cta:hover .icon-restart { rotate: 70deg }
+.cta:hover :is(.icon-restart, .icon-refresh) { rotate: 70deg }
 .cta:hover .icon-add { rotate: 90deg }
 .cta:hover :is(.icon-plug, .icon-install) { translate: 0 1.5px }
-.cta:hover :is(.icon-rename, .icon-key, .icon-read) { rotate: -12deg }
+.cta:hover :is(.icon-rename, .icon-key) { rotate: -12deg }
 .cta:hover :is(.icon-pin, .icon-unpin, .icon-remove) { translate: 0 -1.5px }
 .cta:hover .icon-go { translate: 3px 0 }
 
 /* What a pressed button is doing */
 .cta[aria-disabled] { cursor: default }
+.cta.resting { --ink: var(--quiet) }
+.cta.resting .icon { opacity: .5; rotate: none }
+.cta.mini { width: 30px; padding: 4px }
+.cta.mini > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .cta[data-phase=busy] { cursor: progress }
 .icon-busy { animation: turn .8s linear infinite }
 .cta[data-phase=done] { --face: color-mix(in srgb, var(--good) 15%, var(--orca-background)); --edge: var(--good); --ink: var(--good-text); --lift: var(--good); background: var(--face); box-shadow: none; animation: pop .32s cubic-bezier(.2, 1.5, .4, 1) }
@@ -176,6 +180,7 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .limits { display: grid; gap: 3px; min-width: 0; font-size: 11.5px; line-height: 16px; font-variant-numeric: tabular-nums }
 .limit-row { display: grid; grid-template-columns: 17px minmax(30px, 1fr) 34px var(--when, 98px); align-items: center; gap: 7px; color: var(--quiet); white-space: nowrap }
 .limit-row > .reading { color: var(--orca-foreground); text-align: end }
+.name time, header time { white-space: nowrap }
 .limit-row time { color: var(--orca-foreground) }
 .limit-row.missing .lamp { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-foreground) 17%, transparent) }
 .rows > .account { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0 }
@@ -183,20 +188,23 @@ button.link { padding: 0; border: 0; background: none; text-decoration: underlin
 .account > .name { min-width: 0; overflow-wrap: anywhere; font-weight: 550 }
 .account > div.name { display: grid; font-weight: 400 }
 .account > .name strong { font-weight: 550 }
-.account > :is(.cta, .on) { justify-self: end }
+.account > :is(.cta, .on, .acts) { justify-self: end }
+.acts { display: flex; gap: 6px }
+.all { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: -8px }
 .account > :is(.limits, .warn, .quiet) { grid-column: 2 / -1; grid-row: 2 }
 .account > .foot { grid-column: 1 / -1; display: grid; gap: 4px; min-width: 0 }
-.foot > p { margin-inline-start: 44px; overflow-wrap: anywhere }
+.foot > :is(p, div:first-child) { margin-inline-start: 44px; overflow-wrap: anywhere }
 .foot > .tools { justify-content: space-between }
 .foot > .tools > .cta { padding-inline: 3px }
 @media (min-width: 480px) {
   .rows > .account { grid-template-columns: 34px minmax(0, 1fr) 92px; column-gap: 12px }
   .account > .jack { grid-row: 1 / 3 }
   .account > :is(.limits, .warn, .quiet) { grid-column: 2 }
-  .account > :is(.cta, .on) { grid-column: 3; grid-row: 1 / 3 }
+  .rows > .brief { grid-template-columns: 34px minmax(0, 1fr) auto }
+  .account > :is(.cta, .on, .acts) { grid-column: 3; grid-row: 1 / 3 }
   .account > .cta { width: 100% }
   .account > .foot { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px }
-  .foot > p { margin: 0 }
+  .foot > :is(p, div:first-child) { margin: 0 }
 }
 .ladder { display: grid; grid-template-columns: repeat(20, 1fr); gap: 1px; height: 8px }
 .lamp { border-radius: 1px; background: linear-gradient(90deg, var(--k) var(--lit), color-mix(in srgb, var(--orca-foreground) 13%, transparent) var(--lit)) }
