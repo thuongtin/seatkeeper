@@ -1,7 +1,7 @@
 import { assert, beforeEach, afterEach, describe, test } from 'orca/testing'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fakeToken, makeApp, memoryVault, okReading, sandbox } from './sandbox.mjs'
+import { fakeToken, makeApp, memoryVault, okReading, notOnWindows, sandbox, windows } from './sandbox.mjs'
 
 let box: ReturnType<typeof sandbox>
 beforeEach(() => { box = sandbox() })
@@ -18,7 +18,7 @@ describe('accounts and switching', () => {
     await app.switchTo({ id: await add(app, 'Work') })
     assert.deepEqual(box.read(box.main), { model: 'opus', env: { FOO: '1', [KEY]: fakeToken('Work') } })
     assert.equal(box.read(box.orca).env[KEY], fakeToken('Work'))
-    assert.equal(box.mode(box.main), 0o600)
+    box.assertMode(box.main, 0o600)
     const { global } = await app.snapshot()
     assert.equal(global.status, 'account')
   })
@@ -29,7 +29,7 @@ describe('accounts and switching', () => {
     const { app } = makeApp(box)
     const id = await add(app, 'Work')
     await app.measureAccount({ id })
-    await app.setPin({ kind: 'project', target: box.home, accountId: id })
+    if (!windows) await app.setPin({ kind: 'project', target: box.home, accountId: id })
     assert.equal(fs.readFileSync(box.main, 'utf8'), before)
   })
 
@@ -42,7 +42,7 @@ describe('accounts and switching', () => {
     assert.deepEqual(box.read(box.main), { a: 1 })
   })
 
-  test('a failed write puts back the files already changed', async () => {
+  test('a failed write puts back the files already changed', notOnWindows, async () => {
     box.write(box.main, { a: 1 })
     box.write(box.orca, { b: 1 })
     const { app } = makeApp(box)
@@ -100,12 +100,12 @@ describe('accounts and switching', () => {
     const { app } = makeApp(box, { vault })
     const work = await add(app, 'Work')
     const home = await add(app, 'Home')
-    await app.setPin({ kind: 'project', target: box.home, accountId: home })
+    if (!windows) await app.setPin({ kind: 'project', target: box.home, accountId: home })
     await app.switchTo({ id: work })
     await assert.rejects(() => app.removeAccount({ id: work }), /in use/)
-    assert.equal(fs.readdirSync(box.paths.pins).length, 1)
+    if (!windows) assert.equal(fs.readdirSync(box.paths.pins).length, 1)
     await app.removeAccount({ id: home })
-    assert.equal(fs.readdirSync(box.paths.pins).length, 0)
+    if (!windows) assert.equal(fs.readdirSync(box.paths.pins).length, 0)
     assert.ok(![...vault.values.values()].includes(fakeToken('Home')))
   })
 
@@ -116,7 +116,7 @@ describe('accounts and switching', () => {
     const { app } = makeApp(box, { vault })
     await app.switchTo({ id: await add(app, 'Work') })
     await app.switchTo({ id: await add(app, 'Home') })
-    await app.installShim()
+    if (!windows) await app.installShim()
     await app.uninstall()
     assert.equal(box.read(box.main).env[KEY], fakeToken('Original'))
     assert.deepEqual(box.read(box.orca), { theme: 'dark' })
@@ -141,8 +141,8 @@ describe('accounts and switching', () => {
     const text = [JSON.stringify(await app.snapshot()), fs.readFileSync(box.paths.state, 'utf8'), ...logs,
       fs.readFileSync(path.join(box.paths.history, `${id}.jsonl`), 'utf8')].join()
     assert.doesNotMatch(text, /sk-ant/)
-    assert.equal(box.mode(box.paths.state), 0o600)
-    assert.equal(box.mode(box.paths.root), 0o700)
+    box.assertMode(box.paths.state, 0o600)
+    box.assertMode(box.paths.root, 0o700)
   })
 
   test('simultaneous changes are all kept', async () => {
@@ -186,7 +186,7 @@ describe('import file', () => {
     fs.chmodSync(box.paths.importFile, mode)
   }
 
-  test('takes over accounts, pins, the shared account and the launcher, then leaves no token behind', async () => {
+  test('takes over accounts, pins, the shared account and the launcher, then leaves no token behind', notOnWindows, async () => {
     const { app } = makeApp(box)
     assert.equal(await app.importFile(), null)
     const project = path.join(box.home, 'app')
@@ -206,7 +206,7 @@ describe('import file', () => {
     assert.deepEqual(saved.map((item) => item.pins), [0, 1])
   })
 
-  test('a file others can read, a broken one or an unknown name changes nothing and is deleted', async () => {
+  test('a file others can read, a broken one or an unknown name changes nothing and is deleted', notOnWindows, async () => {
     const { app } = makeApp(box)
     const bad = [
       [{ accounts: [{ name: 'One', token: fakeToken('One') }] }, 0o644],

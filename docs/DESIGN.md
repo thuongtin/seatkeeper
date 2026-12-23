@@ -135,6 +135,13 @@ Lesson: manifest `capabilities` are objects (`{ "kind": "workspace:read" }`), no
 
 - Updating to 0.2.2 lost three waiting restarts, because the list was only in memory. Anything a person has asked for and that has not happened yet belongs on disk.
 
+### Lessons from 0.3.0
+
+- An Orca server without a desktop (`orcad`) lists and installs plugins but never starts their workers, and has no panel. It also ships without the files `orca plugin test` needs. The command line entry exists for such servers; it uses the same core and the file vault, and refuses accounts whose tokens the plugin keeps in Orca's secrets, which it cannot read.
+- To run the tests there, copy `app.asar.unpacked/resources/plugins/declarative` from a desktop Orca and run `node --import <folder>/orca-test-register.mjs --test "test/*.test.ts"`. The same works on Windows, where the register file must be given as a `file://` address.
+- Windows has no `exec`, no SIGTERM and other quoting rules, so pins, the launcher and chat restarts are refused there rather than half done. Modes do not exist either; the import file relies on the permissions of the user's folder.
+- A test that raced two workers for one restart passed alone and failed once on a busy computer. It now follows which worker ended the process instead of counting on timing.
+
 ## Publishing
 
 Checked 2026-12-23. Sources: [add a plugin](https://orca.dev/plugins/add/), [listing policy](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-listing-policy.md), and `orca skills get orca-plugin-authoring`.

@@ -1,9 +1,14 @@
 /** A throwaway home folder with fake tokens. No test may touch the real one. */
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createApp } from '../src/core/app.mjs'
 import { resolvePaths } from '../src/core/paths.mjs'
+
+export const windows = process.platform === 'win32'
+/** For what does not exist on Windows: pins, the launcher, file modes, shell scripts. */
+export const notOnWindows = { skip: windows && 'Not on Windows' }
 
 export const fakeToken = (name) => `sk-ant-oat01-${`FAKE_${name}_`.padEnd(48, 'x')}`
 
@@ -18,9 +23,10 @@ export function sandbox() {
     fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2))
   }
   const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
-  const mode = (file) => fs.statSync(file).mode & 0o777
+  /** Windows has no such modes: there the user's profile folder protects the files. */
+  const assertMode = (file, mode) => windows || assert.equal(fs.statSync(file).mode & 0o777, mode)
   return {
-    home, paths, write, read, mode,
+    home, paths, write, read, assertMode,
     main: path.join(paths.claudeDir, 'settings.json'),
     orca: path.join(profile, 'settings.json'),
     remove: () => fs.rmSync(home, { recursive: true, force: true })
@@ -47,7 +53,7 @@ export const okReading = (used = 0.4, resetsAt = Date.now() + 3600_000) => ({
 
 export function makeApp(box, options = {}) {
   const vault = options.vault ?? memoryVault()
-  const claude = path.join(box.home, '.local', 'bin', 'claude')
+  const claude = path.join(box.home, '.local', 'bin', windows ? 'claude.exe' : 'claude')
   if (!fs.existsSync(claude)) {
     box.write(claude, '#!/usr/bin/env node\n')
     fs.chmodSync(claude, 0o755)

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, assert, beforeEach, mockHost, mountWorker, test } from 'orca/testing'
 import * as worker from '../src/worker.mjs'
-import { fakeToken, sandbox } from './sandbox.mjs'
+import { fakeToken, notOnWindows, sandbox } from './sandbox.mjs'
 
 let box
 let running
@@ -47,7 +47,7 @@ test('an account added from the panel never sends its token back', async () => {
   assert.ok(running.posts.some((post) => post.event === 'changed'))
 })
 
-test('a restart asked for before the worker stopped is done by the next worker', async () => {
+test('a restart asked for before the worker stopped is done by the next worker', notOnWindows, async () => {
   // A real process of this test stands in for the chat, so ps and the signal are real too.
   const chat = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'claude'], { stdio: 'ignore' })
   const closed = once(chat, 'exit')

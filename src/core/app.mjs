@@ -38,7 +38,11 @@ const originalKey = (file) => `original.${crypto.createHash('sha256').update(fil
  *   end?: (pid: number) => void, meter?: typeof measure, log?: (text: string) => void
  * }} options
  */
-export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
+export function createApp({ paths, vault, host, runtime, sources, env = process.env, now = Date.now, processes = listProcesses, alive = isAlive, platform = process.platform, commandRunning = hasRunningCommand, end = (pid) => process.kill(pid, 'SIGTERM'), meter = measure, log = () => {} }) {
+  /** Windows has no exec and other quoting rules, so neither the launcher nor the launch hook can pin there. */
+  const windows = platform === 'win32'
+  const pinning = !windows
+  const noPins = () => { throw new Error('Pins do not work on Windows yet.') }
   const measuring = new Map()
   const queue = openQueue(paths)
   /** When each process was told to end, so one that is still closing is not told twice. */
@@ -161,7 +165,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
         pinId: pinned?.id ?? null,
         expectedId: byFp.get(expectedFp) ?? null,
         problem,
-        fix: fixOf(session, problem, launcher),
+        // Windows can only cut a process off, not ask it to close, so chats are not restarted there.
+        fix: windows && session.host === 'orca' ? null : fixOf(session, problem, launcher),
         sessionId: session.sessionId,
         waiting: queued.get(sessionKey(session))?.sessionId === session.sessionId
       })
@@ -266,7 +271,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return bot ? readAvatar(bot.dir) : null
   }
 
-  const shorten = (dir) => (dir === paths.home || dir.startsWith(`${paths.home}/`) ? `~${dir.slice(paths.home.length)}` : dir)
+  const shorten = (dir) => (dir === paths.home || dir.startsWith(`${paths.home}${path.sep}`) ? `~${dir.slice(paths.home.length)}` : dir)
 
   async function readGlobal(state, targets) {
     const byFp = new Map(state.accounts.map((account) => [account.fp, account.id]))
@@ -337,6 +342,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       projects,
       claudeFound: claude !== null,
       vault: vault.kind,
+      pinning,
       shim: { installed: (await readText(paths.shim)) !== null, path: paths.shim },
       refreshMinutes: settings.refreshMinutes ?? 15
     }
@@ -408,7 +414,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     if (!stat) return null
     const result = { at: now(), ok: false, accounts: [], pins: 0, switchedTo: null, launcher: false, error: null }
     try {
-      const safe = stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0
+      // Windows has no such modes: there the file has the permissions of the user's own profile folder.
+      const safe = stat.isFile() && (windows || (stat.uid === process.getuid() && (stat.mode & 0o077) === 0))
       const text = safe ? await fs.readFile(paths.importFile, 'utf8') : null
       await fs.rm(paths.importFile, { force: true })
       if (!safe) throw new Error('The import file was readable by others, so it was deleted unused. Create it with mode 600.')
@@ -523,6 +530,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     })
 
   async function setPin({ kind, target, accountId }) {
+    if (!pinning) noPins()
     if (kind !== 'bot' && kind !== 'project') throw new Error('Choose a bot or a project folder.')
     let label
     if (kind === 'bot') {
@@ -618,6 +626,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   }
 
   async function installShim() {
+    if (!pinning) noPins()
     await privateDir(paths.root)
     await privateDir(paths.bin)
     const files = { 'route.mjs': 'core/route.mjs', 'resolve.mjs': 'shim/resolve.mjs' }

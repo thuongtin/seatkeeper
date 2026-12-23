@@ -13,7 +13,9 @@ export function resolvePaths(env = process.env, platform = process.platform) {
   const orcaDefault =
     platform === 'darwin'
       ? path.join(home, 'Library', 'Application Support', 'orca')
-      : path.join(config, 'orca')
+      : platform === 'win32'
+        ? path.join(sandbox || !env.APPDATA ? path.join(home, 'AppData', 'Roaming') : env.APPDATA, 'orca')
+        : path.join(config, 'orca')
   const orcaData = sandbox ? orcaDefault : env.ORCA_USER_DATA_PATH || orcaDefault
   const root = path.join(config, 'seatkeeper')
   return {

@@ -6,7 +6,7 @@ import { attribute, findSessions, listProcesses } from '../src/core/sessions.mjs
 import { findTargets } from '../src/core/settings-files.mjs'
 import { fingerprint } from '../src/core/token.mjs'
 import { cyclesOf, describeWindows } from '../src/core/usage.mjs'
-import { fakeToken, sandbox } from './sandbox.mjs'
+import { fakeToken, notOnWindows, sandbox } from './sandbox.mjs'
 
 let box: ReturnType<typeof sandbox>
 beforeEach(() => { box = sandbox() })
@@ -46,7 +46,7 @@ describe('reading usage', () => {
     assert.equal(parseOutput('').status, 'failed')
   })
 
-  test('runs Claude Code alone in a clean folder, with only this token', async () => {
+  test('runs Claude Code alone in a clean folder, with only this token', notOnWindows, async () => {
     const claude = path.join(box.home, 'claude')
     box.write(claude, `#!${process.execPath}
 const { CLAUDE_CODE_OAUTH_TOKEN: t, CLAUDE_CONFIG_DIR: c, ANTHROPIC_API_KEY: k } = process.env
@@ -59,7 +59,7 @@ console.log(JSON.stringify({ type: 'result', is_error: true, result: JSON.string
     assert.deepEqual(seen, { t: token.length, c: true, cwd: true, argv: false })
   })
 
-  test('skips shell wrappers when looking for Claude Code', async () => {
+  test('skips shell wrappers when looking for Claude Code', notOnWindows, async () => {
     const wrapper = path.join(box.home, 'wrap', 'claude')
     const real = path.join(box.home, 'bin', 'claude')
     box.write(wrapper, '#!/bin/bash\nexec claude "$@"\n')
@@ -92,7 +92,7 @@ describe('which account a session uses', () => {
   const session = (args: string, extra = {}) => ({ pid: 1, cwd: box.home, args, startedAt: Date.now(), target: { file: box.main }, ...extra }) as any
   const KEY = 'CLAUDE_CODE_OAUTH_TOKEN'
 
-  test('follows evidence from the strongest to none', async () => {
+  test('follows evidence from the strongest to none', notOnWindows, async () => {
     const fp = fingerprint(fakeToken('Work'))
     box.write(box.main, { env: { [KEY]: fakeToken('Global') } })
     const via = async (args: string, extra = {}) => attribute(session(args, extra), box.paths)

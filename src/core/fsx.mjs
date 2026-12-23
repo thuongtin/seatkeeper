@@ -42,11 +42,23 @@ export async function writeAtomic(file, text, mode = PRIVATE_FILE) {
     await handle.sync()
     await handle.close()
     await fs.chmod(temp, mode)
-    await fs.rename(temp, file)
+    await replace(temp, file)
   } catch (error) {
     await handle.close().catch(() => {})
     await fs.rm(temp, { force: true })
     throw error
+  }
+}
+
+/** Windows refuses to replace a file while another program has it open, which is usually over in a moment. */
+async function replace(temp, file) {
+  for (let left = process.platform === 'win32' ? 20 : 0; ; left--) {
+    try {
+      return await fs.rename(temp, file)
+    } catch (error) {
+      if (left <= 0 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
   }
 }
 

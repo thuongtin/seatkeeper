@@ -6,7 +6,7 @@ An Orca plugin that works with Claude Code, for people with more than one Claude
 
 ![The manager](assets/screenshots/manager-light.png)
 
-> **Early release.** So far it has been tried with real accounts on one Mac only, and not every action. See [Known limits](#known-limits) and [Before you use it](#before-you-use-it) first.
+> **Early release.** It has been tried with real accounts on a few computers only, and not every action. See [Known limits](#known-limits) and [Before you use it](#before-you-use-it) first.
 
 ## What it does
 
@@ -34,7 +34,13 @@ Nothing is restarted unless you choose it. A waiting restart is kept when the pl
 
 ## Requirements
 
-macOS, Orca 1.4.300 or later, and Claude Code. Linux should work but has not been tried. Windows is not supported. Local sessions only: SSH hosts are not covered.
+Orca 1.4.300 or later, and Claude Code. Local sessions only: SSH hosts are not covered.
+
+| System | What works |
+| --- | --- |
+| macOS | Everything |
+| Linux | Everything that can be tested without a desktop. On an Orca server without a desktop, use the [command line](#orca-servers-without-a-desktop) |
+| Windows | Accounts, switching, usage, forecast and the list of sessions. No pins, no launcher and no restart button for chats. Claude Code must be the native install (`claude.exe`), not the npm one |
 
 ## Start
 
@@ -48,9 +54,20 @@ Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sess
 
 If you already have a launcher folder early on your `PATH`, you can link to it instead: `ln -s ~/.config/seatkeeper/bin/claude <folder>/claude`.
 
+### Orca servers without a desktop
+
+An Orca server started without a desktop does not run plugins, so there is no panel. The same accounts, switching and readings are available as a command. It needs Node.js 22 or later:
+
+```sh
+git clone https://github.com/thuongtin/seatkeeper ~/.local/share/seatkeeper
+node ~/.local/share/seatkeeper/src/cli.mjs --help
+```
+
+`import` takes in an import file (see below), `status` shows the accounts and running sessions, `usage` reads the limits, `switch <name>` changes the shared account, and `remove-all` restores the settings and deletes everything. Readings are taken only when you ask. Tokens are kept in `~/.config/seatkeeper/vault`. On a computer where the plugin runs, use its panel instead.
+
 ### Moving in from another tool
 
-Leave a file named `import.json` in `~/.config/seatkeeper` with mode 600. Within a minute Seatkeeper deletes it, checks each token, and writes what it did to `import-result.json`, without tokens. All fields are optional:
+Leave a file named `import.json` in `~/.config/seatkeeper` (on Windows `%USERPROFILE%\.config\seatkeeper`) with mode 600. Within a minute Seatkeeper deletes it, checks each token, and writes what it did to `import-result.json`, without tokens. All fields are optional:
 
 ```json
 {
@@ -76,6 +93,8 @@ A reading asks your own Claude Code to answer one tiny Haiku prompt, which count
 | Claude Code's `settings.json` files | For the account in use | Plain text, 0600. This is how Claude Code reads it |
 | `~/.config/seatkeeper/pins` and `merged` | For pinned accounts | Plain text, 0600 |
 
+On Windows there are no such modes. The files have the permissions of your user folder, which other users cannot read by default, but administrators can.
+
 Tokens are never sent to the panel or written to the log. Anyone who can read your files as your user, including programs you run, can read the plain text ones. The plugin makes no network requests of its own and has no tracking.
 
 ## Remove
@@ -84,9 +103,9 @@ Before uninstalling, open the manager and choose **Restore settings and remove a
 
 ## Known limits
 
-- **Tried with real accounts on one Mac only.** With four accounts: importing, reading usage, the shared account, pins on bots, projects and worktrees, and the launcher from Orca chats, Orca terminals and a plain terminal.
+- **Tried with real accounts on a few computers only.** On one Mac, with four accounts: importing, reading usage, the shared account, pins on bots, projects and worktrees, and the launcher from Orca chats, Orca terminals and a plain terminal.
 - **Not yet tried with real accounts:** changing the shared account to a different one, replacing a token, removing an account, and removing the plugin. These were tested with invented tokens only.
-- **Linux** has not been tried.
+- **On Windows** a running chat cannot be asked to close, only cut off, so Seatkeeper does not offer to restart it.
 - **Usage figures rely on an undocumented event** in Claude Code's output (`rate_limit_event`). A Claude Code update can change or remove it, and readings would then fail.
 - **The forecast has only been checked on simulated data.** There its 80% range held in 82 to 85% of cases. It has not been compared with real accounts.
 

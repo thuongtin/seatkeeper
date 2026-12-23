@@ -214,6 +214,7 @@ export function pinRow(pin, snapshot) {
 }
 
 export function pinGroups(snapshot) {
+  if (snapshot.pinning === false) return [h('section', null, h('p.quiet', null, 'Pins do not work on Windows yet. Every session uses the shared account.'))]
   const group = (title, kind) => {
     const list = snapshot.pins.filter((pin) => pin.kind === kind)
     return list.length > 0 && h('section', null, h('header', null, h('h2', null, title), h('span.count', null, list.length)), h('ul.rows', null, list.map((pin) => pinRow(pin, snapshot))))

@@ -18,10 +18,6 @@ let stop = () => {}
 
 /** Starting only reads. Nothing on disk changes until the person acts in the panel or leaves an import file. */
 export default function activate(orca) {
-  if (process.platform === 'win32') {
-    orca.log('Seatkeeper supports macOS and Linux only.')
-    return
-  }
   const log = (text) => orca.log(redact(text))
   let opening = null
   const app = () => (opening ??= open(orca, log).catch((error) => {

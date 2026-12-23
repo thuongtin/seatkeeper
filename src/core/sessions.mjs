@@ -15,6 +15,7 @@ export async function listProcesses(pids) {
   // One id that ps considers invalid would make it list nothing at all.
   pids = pids.filter(isAlive)
   if (!pids.length) return new Map()
+  if (process.platform === 'win32') return listWindowsProcesses(pids)
   let stdout = ''
   try {
     ;({ stdout } = await run('ps', ['-ww', '-o', 'pid=,lstart=,args=', '-p', pids.join(',')], {
@@ -31,6 +32,18 @@ export async function listProcesses(pids) {
     if (match) found.set(Number(match[1]), { startedAt: Date.parse(`${match[2]} UTC`), args: match[3] })
   }
   return found
+}
+
+/** Process ids are numbers from our own check, so nothing from outside reaches this command. */
+async function listWindowsProcesses(pids) {
+  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Get-CimInstance Win32_Process -Filter '${pids.map((pid) => `ProcessId=${Number(pid)}`).join(' OR ')}' | ForEach-Object {
+  [pscustomobject]@{ pid = $_.ProcessId; at = $_.CreationDate.ToUniversalTime().ToString('o'); args = $_.CommandLine } | ConvertTo-Json -Compress
+}`
+  const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const { stdout } = await run(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })
+  const rows = stdout.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line))
+  return new Map(rows.map(({ pid, at, args }) => [pid, { startedAt: Date.parse(at), args: args ?? '' }]))
 }
 
 /** Whether a session has a shell command of its own still running, such as a build left in the background. */

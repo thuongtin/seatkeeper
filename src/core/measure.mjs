@@ -21,6 +21,7 @@ const ARGS = [
 /** Only what a network client needs. Other Anthropic variables could select another account. */
 const PASS_ENV = [
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'CLAUDE_CODE_GIT_BASH_PATH',
   'NODE_EXTRA_CA_CERTS', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'
 ]
 
@@ -35,11 +36,10 @@ export async function findClaude(env, paths) {
   const dirs = [
     ...(env.PATH ?? '').split(path.delimiter),
     path.join(paths.home, '.local', 'bin'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin'
+    ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])
   ]
   for (const dir of new Set(dirs.filter(Boolean))) {
-    const file = path.join(dir, 'claude')
+    const file = path.join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude')
     try {
       await fs.access(file, fs.constants.X_OK)
       if (!(await isShellScript(file))) return file
@@ -85,7 +85,7 @@ export async function measure({ claude, token, paths, env = process.env, timeout
 
 function run(file, args, { cwd, env, timeout }) {
   return new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, env, stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = spawn(file, args, { cwd, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
     let output = ''
     let error = null
     const stop = (message) => {

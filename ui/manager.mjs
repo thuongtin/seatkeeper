@@ -63,6 +63,8 @@ const files = ({ global, ...snapshot }) =>
     })))
 
 function launcher({ shim, ...snapshot }) {
+  const remove = cta({ key: 'uninstall', tone: 'remove', icon: 'remove', label: 'Restore settings and remove all data', class: 'start', onclick: () => uninstall({ shim, ...snapshot }) })
+  if (snapshot.pinning === false) return h('section', null, h('header', null, h('h2', null, 'Remove')), remove)
   return h('section', null,
     h('header', null, h('h2', null, 'Launch coverage'),
       shim.installed
@@ -70,7 +72,7 @@ function launcher({ shim, ...snapshot }) {
         : cta({ key: 'shim', tone: 'primary', icon: 'install', label: 'Install launcher', onclick: (event) => act(event.currentTarget, 'installShim', {}, 'Launcher installed.', { busy: 'Installing', done: 'Installed' }) })),
     h('p.quiet', null, 'Pins apply to Claude terminals Orca starts. Bots, chat sessions and resumed sessions need the launcher.'),
     shim.installed && h('p.quiet', null, 'Set it as the Claude command in Orca\'s Settings under Agents. Clear that setting before removing it.', h('code', null, shim.path)),
-    cta({ key: 'uninstall', tone: 'remove', icon: 'remove', label: 'Restore settings and remove all data', class: 'start', onclick: () => uninstall({ shim, ...snapshot }) }))
+    remove)
 }
 
 async function after(snapshot) {

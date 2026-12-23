@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pinCommand, splitCommand } from '../src/core/launch-command.mjs'
 import { findPin } from '../src/core/route.mjs'
-import { fakeToken, makeApp, sandbox } from './sandbox.mjs'
+import { fakeToken, makeApp, notOnWindows, sandbox } from './sandbox.mjs'
 
 let box: ReturnType<typeof sandbox>
 beforeEach(() => { box = sandbox() })
@@ -47,7 +47,7 @@ describe('which pin applies', () => {
 })
 
 describe('launch command', () => {
-  test('inserts the file and preserves every argument', () => {
+  test('inserts the file and preserves every argument', notOnWindows, () => {
     const command = `FOO='a b' claude --model opus 'it'\\''s $5; rm' "x \\"y\\""`
     const { command: out, applied } = pinCommand(command, resolve)
     assert.ok(applied)
@@ -69,7 +69,7 @@ describe('launch command', () => {
     }
   })
 
-  test('the launch hook pins local workspaces and skips remote ones', async () => {
+  test('the launch hook pins local workspaces and skips remote ones', notOnWindows, async () => {
     const dir = path.join(box.home, 'app')
     const far = path.join(box.home, 'far')
     fs.mkdirSync(dir)
@@ -81,13 +81,13 @@ describe('launch command', () => {
     const command = await app.pinLaunch({ workspaceId: `repo::${dir}`, command: 'claude' })
     const file = splitCommand(command)![2]
     assert.equal(box.read(file).env.CLAUDE_CODE_OAUTH_TOKEN, fakeToken('Work'))
-    assert.equal(box.mode(file), 0o600)
+    box.assertMode(file, 0o600)
     assert.equal(await app.pinLaunch({ workspaceId: 'w2', command: 'claude' }), 'claude')
     assert.equal(await app.pinLaunch({ workspaceId: null, command: 'claude' }), 'claude')
   })
 })
 
-describe('launch shim', () => {
+describe('launch shim', notOnWindows, () => {
   async function install(options = {}) {
     const real = path.join(box.home, 'real')
     fs.mkdirSync(real)
