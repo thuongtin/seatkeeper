@@ -1,4 +1,4 @@
-import { act, addAccount, addPin, justLanded, keepRunning, refresh, refreshAll, removeAccount, rename, replaceToken, restart, restartAll, switchTo } from './actions.mjs'
+import { act, addAccount, addPin, changePin, justLanded, keepRunning, refresh, refreshAll, removeAccount, rename, replaceToken, restart, restartAll, switchTo } from './actions.mjs'
 import { cta, phaseOf } from './cta.mjs'
 import { h } from './dom.mjs'
 import { face } from './faces.mjs'
@@ -231,6 +231,7 @@ export function pinRow(pin, snapshot) {
   const account = accountOf(snapshot, pin.accountId)
   return h('li.pin', null, face(pin.label, pin.kind === 'bot' ? botOf(snapshot, pin.target) : null, account),
     h('div.what', null, h('strong', { title: pin.folder }, pin.label), h('span.quiet', { title: pin.folder }, account?.name)),
+    cta({ key: `change-${pin.id}`, icon: 'rename', label: 'Change', name: `Change the account for ${pin.label}`, class: 'small bare', onclick: () => changePin(snapshot, pin) }),
     cta({ key: `unpin-${pin.id}`, tone: 'remove', icon: 'unpin', label: 'Unpin', name: `Remove the pin for ${pin.label}`, class: 'small',
       onclick: (event) => act(event.currentTarget, 'removePin', { id: pin.id }, 'Pin removed. Running sessions keep it until they restart.', { busy: 'Unpinning', done: 'Unpinned' }) }))
 }

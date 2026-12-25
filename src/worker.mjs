@@ -8,7 +8,7 @@ const TICK = 60_000
 const FIRST_TICK = 5_000
 
 /** Requests the panels may make, by name. Each one maps to an app method of the same name. */
-const READS = ['snapshot', 'historyOf', 'avatarOf']
+const READS = ['snapshot', 'historyOf', 'avatarOf', 'listFolders']
 const CHANGES = [
   'addAccount', 'adoptCurrent', 'replaceToken', 'renameAccount', 'removeAccount', 'switchTo',
   'setPin', 'removePin', 'measureAccount', 'restartSession', 'installShim', 'removeShim', 'uninstall'

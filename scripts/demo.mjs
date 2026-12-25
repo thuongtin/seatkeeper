@@ -98,11 +98,26 @@ const snapshot = {
     { id: 'p3', kind: 'project', target: '/demo/ranking', label: 'ranking-experiment', accountId: 'lab', folder: '~/code/ranking-experiment' }
   ],
   bots: [
-    { id: 'release-notes', name: 'Release notes bot', avatar: '1' }, { id: 'changelog', name: 'Changelog bot', avatar: '1' },
-    { id: 'triage', name: 'Triage bot', avatar: null }
+    { id: 'release-notes', name: 'Release notes bot', folder: '~/.orca/bots/release-notes', avatar: '1' }, { id: 'changelog', name: 'Changelog bot', folder: '~/.orca/bots/changelog', avatar: '1' },
+    { id: 'triage', name: 'Triage bot', folder: '~/.orca/bots/triage', avatar: null },
+    { id: 'dieu-phoi', name: '[Ops] Điều phối', folder: '~/.orca/bots/dieu-phoi', avatar: null },
+    { id: 'kiem-thu', name: '[Ops] Kiểm thử giao diện', folder: '~/.orca/bots/kiem-thu', avatar: null }
   ],
-  projects: [{ name: 'acme-api', path: '/demo/acme-api', git: true }],
+  projects: [
+    ['acme-api', '/demo/acme-api', '~/code/acme-api'], ['ranking-experiment', '/demo/ranking', '~/code/ranking-experiment'],
+    ['checkout-redesign', '/demo/checkout', '~/code/checkout-redesign'], ['docs-site', '/demo/docs-site', '~/code/docs-site'],
+    ['docs-site', '/demo/old/docs-site', '~/archive/old-clients/a-rather-long-folder-name-for-a-narrow-panel/docs-site'],
+    ...Array.from({ length: 24 }, (_, i) => [`service-${i + 1}`, `/demo/service-${i + 1}`, `~/code/services/service-${i + 1}`])
+  ].map(([name, path, folder]) => ({ name, path, folder, real: path, git: true })),
   claudeFound: true, vault: 'keyring', shim: { installed: false, broken: false, failed: 0, reason: null, failedAt: null, path: '~/.config/seatkeeper/bin/claude' }, refreshMinutes: 15
+}
+/** Invented folders for the path suggestions. `~/private/` stands for one that cannot be read. */
+const tree = {
+  '~/': ['code', 'Documents', 'private'],
+  '~/code/': ['acme-api', 'checkout-redesign', 'docs-site', 'ranking-experiment', 'release-page', 'Tài liệu khách hàng'],
+  '~/code/acme-api/': ['src', 'test'],
+  '/': ['demo'],
+  '/demo/': Array.from({ length: 70 }, (_, i) => `project-${String(i + 1).padStart(2, '0')}`)
 }
 /** Drawn here, so no real bot's picture is ever in a screenshot. */
 const robot = (back, skin, eyes) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="${back}"/><path d="M64 14v20" stroke="${skin}" stroke-width="6"/><circle cx="64" cy="14" r="8" fill="${skin}"/><rect x="24" y="34" width="80" height="62" rx="18" fill="${skin}"/><rect x="36" y="48" width="56" height="26" rx="13" fill="${eyes}"/><circle cx="52" cy="61" r="6" fill="#fff"/><circle cx="76" cy="61" r="6" fill="#fff"/><path d="M34 128v-16q0-8 8-8h44q8 0 8 8v16z" fill="${skin}"/></svg>`).toString('base64')}`
@@ -119,9 +134,19 @@ export async function request(name, input) {
   if (name === 'snapshot') return snapshot
   if (name === 'historyOf') return histories[input.id + ' ' + input.window]
   if (name === 'avatarOf') return avatars[input.id] ?? null
+  if (name === 'listFolders') return listFolders(input.path)
   throw new Error('This is a demo with invented data.')
 }
 export const onChange = () => {}
+import { fold } from './suggest.mjs'
+const tree = ${JSON.stringify(tree)}
+function listFolders(text) {
+  const base = text.slice(0, text.lastIndexOf('/') + 1) || '~/'
+  const prefix = fold(text.slice(base.length))
+  if (base === '~/private/') return { base, folders: [], more: false, failed: true }
+  const found = (tree[base] ?? []).filter((name) => fold(name).startsWith(prefix))
+  return { base, folders: found.slice(0, 50), more: found.length > 50, failed: false }
+}
 `)
 if (theme) {
   // `orca plugin shot --theme` only works while Orca's window is hidden, so the demo can carry

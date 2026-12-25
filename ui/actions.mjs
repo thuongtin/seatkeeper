@@ -1,7 +1,11 @@
 import { request } from './bridge.mjs'
+import { combobox } from './combobox.mjs'
 import { cta, reset, track } from './cta.mjs'
 import { h } from './dom.mjs'
+import { face } from './faces.mjs'
 import { icon } from './icons.mjs'
+import { jack } from './meters.mjs'
+import { folderPin, isPath, match, quotaText, targetsOf } from './suggest.mjs'
 
 const toast = () => document.querySelector('#toast')
 let hide = 0
@@ -33,12 +37,15 @@ async function perform(button, { busy = 'Working', done: short = 'Done', failed 
 }
 
 /** A dialog with a form. Errors stay in it, next to what the person typed. */
-function dialog({ title, body, submit, symbol, busy = 'Saving', danger = false, run, done }) {
+function dialog({ title, body, submit, symbol, busy = 'Saving', danger = false, run, done, ...props }) {
   const error = h('p.error', { role: 'alert' })
   reset('submit')
   const confirm = cta({ key: 'submit', tone: danger ? 'danger' : 'primary', icon: symbol, label: submit, type: 'submit' })
   const cancel = cta({ key: 'cancel', label: 'Cancel', onclick: () => box.close() })
   const form = h('form', {
+    // What was wrong with the last attempt does not describe the fields once they change.
+    oninput: () => { error.textContent = '' },
+    onchange: () => { error.textContent = '' },
     onsubmit: async (event) => {
       event.preventDefault()
       error.textContent = ''
@@ -52,7 +59,7 @@ function dialog({ title, body, submit, symbol, busy = 'Saving', danger = false, 
       }
     }
   }, h('h2', null, title), body, error, h('div.buttons', null, cancel, confirm))
-  const box = h('dialog', { onclose: () => box.remove(), 'aria-label': title }, form)
+  const box = h('dialog', { ...props, onclose: () => box.remove(), 'aria-label': title }, form)
   document.body.append(box)
   box.showModal()
 }
@@ -195,28 +202,137 @@ export function restartAll(button, sessions) {
     count.waiting && `${count.waiting} will restart once idle.`].filter(Boolean).join(' ') || 'Nothing left to restart.')
 }
 
+/** Folder names from the worker, or the folders Orca already knows when it cannot list them. */
+async function folderOptions(text, snapshot) {
+  const found = await request('listFolders', { path: text }).catch(() => ({ failed: true }))
+  const base = found.base ?? text.trimStart().slice(0, text.trimStart().lastIndexOf('/') + 1)
+  const typed = text.trimStart().slice(base.length)
+  const option = (dir, name) => {
+    const pin = folderPin(snapshot.pins, dir)
+    return { open: true, text: `${dir}/`, label: name, detail: dir, note: pin && pinnedTo(snapshot, pin) }
+  }
+  if (found.failed) {
+    const known = (snapshot.projects ?? []).flatMap((project) => {
+      const dir = [project.folder, project.path].find((item) => item?.startsWith(text.trim()))
+      return dir ? [option(dir, project.name)] : []
+    })
+    return { options: known, message: `This folder cannot be listed.${known.length ? ' Showing folders Orca already knows.' : ''}` }
+  }
+  const options = found.folders.map((name) => option(`${base}${name}`, name))
+  return {
+    options,
+    active: typed && options.length ? 0 : -1,
+    message: found.more ? 'Not every folder is shown. Type more of the name.'
+      : options.length ? '' : typed ? `No folder here starts with "${typed}".` : 'No folders inside.'
+  }
+}
+
+const pinnedTo = (snapshot, pin) => `Pinned to ${snapshot.accounts.find((account) => account.id === pin.accountId)?.name}`
+
+/** The account field. It starts on `accountId`, or on the first account. */
+function accountBox(snapshot, accountId, onChange) {
+  const accounts = snapshot.accounts.map((account) =>
+    ({ value: account.id, name: account.name, text: account.name, label: account.name, detail: quotaText(account) }))
+  const box = combobox({
+    id: 'pin-account', label: 'Account', placeholder: 'Type to filter',
+    chosen: accounts.find((option) => option.value === accountId) ?? accounts[0],
+    suggest: (text, typed) => {
+      const options = match(accounts, typed ? text : '').map((option) =>
+        ({ ...option, art: jack(snapshot.accounts.find((item) => item.id === option.value)) }))
+      return {
+        options,
+        active: typed ? (options.length ? 0 : -1) : options.findIndex((option) => option.value === box.chosen?.value),
+        message: options.length ? '' : `No account matches "${text}".`
+      }
+    },
+    hint: (chosen) => chosen?.detail,
+    onChange
+  })
+  return Object.assign(box, { options: accounts })
+}
+
+const pickedAccount = (box) => {
+  if (!box.chosen) throw new Error('Pick an account from the list.')
+  return box.chosen
+}
+
+/** Another account for a pin that is there, without finding its project or bot again. */
+export function changePin(snapshot, pin) {
+  const account = accountBox(snapshot, pin.accountId)
+  account.input.setAttribute('autofocus', '')
+  let to = ''
+  dialog({
+    title: `Change the account for ${pin.label}`,
+    submit: 'Change', symbol: 'pin', busy: 'Pinning',
+    class: 'pin-dialog',
+    onclick: account.outside,
+    done: () => `${pin.label} is pinned to ${to}. Sessions started from now on use it.`,
+    body: [account.node],
+    run: () => {
+      const chosen = pickedAccount(account)
+      to = chosen.name
+      return request('setPin', { kind: pin.kind, target: pin.target, accountId: chosen.value })
+    }
+  })
+}
+
 export function addPin(snapshot) {
-  const bots = snapshot.bots.map((bot) => h('option', { value: `bot:${bot.id}` }, bot.name))
-  const projects = (snapshot.projects ?? []).map((project) => h('option', { value: `project:${project.path}` }, project.name))
-  const folder = field('Folder path', h('input', { name: 'folder', autocomplete: 'off', placeholder: '~/code/app' }))
-  folder.hidden = Boolean(projects.length || bots.length)
+  const targets = targetsOf(snapshot).map((item) => ({
+    ...item,
+    value: item.target, text: item.name, label: item.name, detail: item.folder,
+    group: item.kind === 'bot' ? 'Bots' : 'Projects',
+    note: item.pin && pinnedTo(snapshot, item.pin)
+  }))
+  const artOf = (option) => option.kind === 'bot' ? face(option.name, option.bot) : null
+
+  /** Whether the account shown was filled in from a pin, and so may be taken back. */
+  let fromPin = false
+  const account = accountBox(snapshot, null, () => { fromPin = false })
+  const target = combobox({
+    id: 'pin-target', label: 'For', placeholder: targets.length ? 'Name, or a path such as ~/code' : 'A path such as ~/code/app',
+    suggest: (text, typed) => {
+      if (typed && isPath(text)) return folderOptions(text, snapshot)
+      const found = match(targets, typed ? text : '')
+      // Projects and bots stay together, the group with the best match first.
+      const groups = [...new Set(found.map((item) => item.group))]
+      const options = groups.flatMap((group) => found.filter((item) => item.group === group)).map((item) => ({ ...item, art: artOf(item) }))
+      return {
+        options,
+        active: typed && text.trim() && options.length ? 0 : options.findIndex((item) => item.value === target.chosen?.value),
+        message: options.length ? ''
+          : text.trim() ? `No project or bot matches "${text.trim()}". For another folder, type a path starting with ~/ or /.`
+            : 'Type a path starting with ~/ or /.'
+      }
+    },
+    hint: (chosen, text) => chosen
+      ? [chosen.detail, chosen.note].filter(Boolean).join(' · ')
+      : isPath(text) ? 'Another folder. A Git project includes all of its worktrees.'
+        : text.trim() ? 'Nothing is picked yet. Pick from the list, or type a path.' : 'A Git project includes all of its worktrees.',
+    onChange: (chosen, text) => {
+      const pin = chosen ? chosen.pin : isPath(text) ? folderPin(snapshot.pins, text) : null
+      const pinned = pin && account.options.find((option) => option.value === pin.accountId)
+      if (pinned) account.set(pinned)
+      else if (fromPin) account.set(account.options[0])
+      fromPin = Boolean(pinned)
+    }
+  })
+
+  let said = ''
   dialog({
     title: 'Pin an account',
     submit: 'Pin', symbol: 'pin', busy: 'Pinning',
-    done: 'Pinned. Sessions started from now on use it.',
-    body: [
-      field('For', h('select', { name: 'target', onchange: (event) => { folder.hidden = event.target.value !== 'folder' } },
-        projects.length > 0 && h('optgroup', { label: 'Projects' }, projects),
-        bots.length > 0 && h('optgroup', { label: 'Bots' }, bots),
-        h('option', { value: 'folder' }, 'Another folder')), 'A Git project includes all of its worktrees.'),
-      folder,
-      field('Account', h('select', { name: 'accountId' }, snapshot.accounts.map((account) => h('option', { value: account.id }, account.name))))
-    ],
-    run: ({ target, folder: typed, accountId }) => {
-      const at = target.indexOf(':')
-      return request('setPin', at < 0
-        ? { kind: 'project', target: typed, accountId }
-        : { kind: target.slice(0, at), target: target.slice(at + 1), accountId })
+    class: 'pin-dialog',
+    onclick: (event) => { target.outside(event); account.outside(event) },
+    done: () => `${said} Sessions started from now on use it.`,
+    body: [target.node, account.node],
+    run: () => {
+      const { chosen, text } = target
+      if (!chosen && !isPath(text)) {
+        throw new Error(text.trim() ? `"${text.trim()}" is not picked. Pick a project or bot from the list, or type a path.` : 'Choose a project, a bot or a folder.')
+      }
+      const to = pickedAccount(account)
+      said = `${chosen?.name ?? text.trim()} is pinned to ${to.name}.`
+      return request('setPin', { kind: chosen?.kind ?? 'project', target: chosen?.target ?? text.trim(), accountId: to.value })
     }
   })
 }

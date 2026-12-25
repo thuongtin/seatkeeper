@@ -313,7 +313,22 @@ dialog form { display: grid; gap: 12px }
 dialog h2 { font-size: 15px; color: inherit }
 .field { display: grid; gap: 4px; font-weight: 550 }
 .field small, .note { font-weight: 400; font-size: 12px; color: var(--quiet) }
-.field :is(input, select) { width: 100%; padding: 6px 8px; border: 1px solid var(--orca-input, var(--line)); border-radius: 6px; background: var(--orca-background); font-weight: 400 }
+.field input { width: 100%; padding: 6px 8px; border: 1px solid var(--orca-input, var(--line)); border-radius: 6px; background: var(--orca-background); font-weight: 400 }
+/* Suggestions. Anchored at the top, so the field stays put while the list below it grows and shrinks. */
+dialog.pin-dialog { margin-top: 12px; max-height: calc(100% - 24px) }
+.combo { grid-template-columns: minmax(0, 1fr) }
+.options { max-height: min(264px, 42vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 6px; font-weight: 400 }
+.options .group { padding: 6px 6px 2px; font-size: 11px; font-weight: 600; color: var(--quiet) }
+.option { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; cursor: pointer }
+.option[aria-selected=true] { background: color-mix(in srgb, var(--orca-foreground) 11%, transparent); box-shadow: inset 2px 0 var(--orca-foreground) }
+.option .what { overflow-wrap: anywhere }
+.option .what > strong { white-space: normal }
+.option > small { flex: none; max-width: 40%; color: var(--quiet); text-align: end; overflow-wrap: anywhere }
+.option .jack { width: 20px; height: 20px; border-width: 3px }
+.suggest-status { font-size: 12px; font-weight: 400; color: var(--warn-text) }
+.suggest-status:empty { display: none }
+.combo small { overflow-wrap: anywhere }
+.combo small:empty { display: none }
 .buttons { display: flex; justify-content: flex-end; gap: 8px }
 .error { color: var(--warn-text) }
 .error:empty { display: none }
@@ -324,3 +339,9 @@ dialog h2 { font-size: 15px; color: inherit }
 #toast.bad .icon { color: var(--danger-text) }
 
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important } }
+
+/* A narrow panel: the change button keeps only its icon, so the name of the pin stays readable. */
+@media (max-width: 420px) {
+  .pin .cta[data-key^=change-] { width: 28px; padding: 2px }
+  .pin .cta[data-key^=change-] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+}

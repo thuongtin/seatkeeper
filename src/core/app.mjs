@@ -4,6 +4,7 @@ import path from 'node:path'
 import { findAvatar, readAvatar } from './avatars.mjs'
 import { isAlive, listDir, privateDir, readJson, readText, withLock, writeAtomic, writePrivateJson } from './fsx.mjs'
 import { pinCommand } from './launch-command.mjs'
+import { listFolders as foldersUnder } from './folders.mjs'
 import { findClaude, measure } from './measure.mjs'
 import { forgetLaunches, isBroken, readLaunches, reasonFor } from './launches.mjs'
 import { findOrca, findOwner, listOwners, ownerAt, rememberOwners } from './owner.mjs'
@@ -124,11 +125,13 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
   async function listProjects() {
     try {
       const { projects } = await host.call('project.list')
-      return projects
+      const rows = projects
         .filter((project) => project.hostId === 'local' || project.hostId === null)
         // Orca lists installed plugin folders as projects too; nobody runs Claude in those.
         .filter((project) => !project.path.startsWith(paths.orcaPlugins + path.sep))
         .map(({ name, path: dir, kind }) => ({ name, path: dir, git: kind === 'git' }))
+      // A pin holds the real path of its folder; the list may hold a link to it.
+      return Promise.all(rows.map(async (row) => ({ ...row, folder: shorten(row.path), real: await fs.realpath(row.path).catch(() => row.path) })))
     } catch {
       return null
     }
@@ -378,7 +381,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
       global,
       sessions,
       pins: state.pins.map((pin) => ({ ...pin, folder: pin.kind === 'project' ? shorten(pin.target) : null })),
-      bots: await Promise.all(bots.map(async ({ id, name, dir }) => ({ id, name, avatar: (await findAvatar(dir))?.revision ?? null }))),
+      bots: await Promise.all(bots.map(async ({ id, name, dir }) => ({ id, name, folder: shorten(dir), avatar: (await findAvatar(dir))?.revision ?? null }))),
       projects,
       claudeFound: claude !== null,
       vault: vault.kind,
@@ -627,6 +630,8 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
     return job
   }
 
+  const listFolders = ({ path: typed }) => foldersUnder(typed, paths.home)
+
   async function historyOf({ id, window }) {
     const cycles = cyclesOf(await readHistory(paths, id, now()), window)
     return { window, label: windowLabel(window), cycles: cycles.slice(-12) }
@@ -795,7 +800,7 @@ export function createApp({ paths, vault, host, runtime, sources, env = process.
 
   return {
     snapshot, addAccount, importFile, adoptCurrent, replaceToken, renameAccount, removeAccount, switchTo, setPin, removePin,
-    measureAccount, historyOf, avatarOf, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, refreshShim, tendLauncher, removeShim, uninstall
+    measureAccount, historyOf, avatarOf, listFolders, restartSession, restartWaiting, autoMeasure, pinLaunch, installShim, refreshShim, tendLauncher, removeShim, uninstall
   }
 }
 

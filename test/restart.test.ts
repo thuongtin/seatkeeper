@@ -222,7 +222,7 @@ test('a bot is known by its folder and its picture comes from there', notOnWindo
   record.cwd = dir
   const app = await setup()
   assert.equal((await row(app)).botId, 'bot-helper')
-  assert.deepEqual((await app.snapshot()).bots, [{ id: 'bot-helper', name: 'Helper', avatar: null }])
+  assert.deepEqual((await app.snapshot()).bots, [{ id: 'bot-helper', name: 'Helper', folder: '~/.orca/bots/helper', avatar: null }])
   assert.equal(await app.avatarOf({ id: 'bot-helper' }), null)
   box.write(path.join(dir, 'avatar.png'), Buffer.from(PNG.split(',')[1], 'base64').toString('latin1'))
   assert.ok((await app.snapshot()).bots[0].avatar)

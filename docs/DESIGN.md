@@ -21,6 +21,8 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | `src/core/queue.mjs` | Restarts that wait for a chat to finish |
 | `src/core/measure.mjs`, `usage.mjs`, `forecast.mjs` | Readings, their state, and the forecast |
 | `src/core/avatars.mjs` | Pictures of bots |
+| `src/core/folders.mjs` | Folder names for a path being typed in the pin dialog |
+| `ui/suggest.mjs`, `ui/combobox.mjs` | What a typed text matches, and the field that lists it |
 | `ui/cta.mjs`, `ui/icons.mjs` | Every button: its look, and its working, done and failed states, which outlive a redraw |
 | `ui/` | Panel and manager. They receive fingerprints and numbers, never tokens |
 
@@ -52,6 +54,8 @@ Several Claude accounts on one computer: add, remove, switch, pin, measure, fore
 | The account's colour | Switches to that account |
 | Red text, filled red | Removes something; the filled one is the last step, in a dialog |
 | Grey | Everything else |
+
+**Suggestions in the pin dialog.** Matching ignores case and accents (and reads đ as d), and every typed word must be in the name or the path. A text that was neither picked nor starts with `~/` or `/` is refused, so nothing is pinned by guess. A typed path is stored as before and passes the same checks. For folders, the worker returns names only: it reads no file, stops after 50 names, 5,000 entries or 1.5 seconds, and reports a failure without the error. Hidden folders appear once a dot is typed. A plugin worker is a full Node program, so this needs no further permission.
 
 **Starting the plugin changes nothing on disk.** Files change only after an action in the panel.
 
